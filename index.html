@@ -55,7 +55,33 @@ body.clean .chrome:hover{opacity:1}
 .nav button.on{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px}
 #develop{color:var(--ink)}
 
-.side{grid-column:1/-1;align-self:end;display:flex;flex-direction:column;gap:20px}
+.side{grid-column:1/-1;align-self:end;display:grid;grid-template-columns:1fr auto;gap:20px 40px;align-items:end}
+.transport{grid-column:1/-1}
+/* darkroom: film stocks + sliders */
+.stock{display:flex;flex-direction:column;gap:9px;align-items:flex-end;font-size:12px;color:var(--dim)}
+#swatches{display:flex;gap:9px}
+#swatches button{width:17px;height:17px;border-radius:50%;outline:1px solid transparent;outline-offset:3px;transition:outline-color .2s,transform .2s}
+#swatches button:hover{transform:scale(1.12)}
+#swatches button.on{outline-color:var(--ink)}
+#custom{display:flex;gap:8px;align-items:center}
+#custom[hidden]{display:none}
+#custom input{-webkit-appearance:none;appearance:none;width:17px;height:17px;border:0;border-radius:50%;padding:0;background:none;cursor:pointer}
+#custom input::-webkit-color-swatch-wrapper{padding:0}
+#custom input::-webkit-color-swatch{border:0;border-radius:50%}
+#custom input::-moz-color-swatch{border:0;border-radius:50%}
+.slider{display:flex;gap:12px;align-items:center}
+.slider span{width:58px;text-align:right}
+.slider output{width:34px;font-variant-numeric:tabular-nums;color:var(--faint)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:132px;height:16px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--faint)}
+input[type=range]::-moz-range-track{height:1px;background:var(--faint)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--ink);margin-top:-4px}
+input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:50%;background:var(--ink)}
+#hue::-webkit-slider-runnable-track{background:linear-gradient(90deg,rgba(255,60,60,.5),rgba(255,210,60,.5),rgba(60,220,120,.5),rgba(60,140,255,.5),rgba(200,80,255,.5),rgba(255,60,60,.5))}
+#hue::-moz-range-track{background:linear-gradient(90deg,rgba(255,60,60,.5),rgba(255,210,60,.5),rgba(60,220,120,.5),rgba(60,140,255,.5),rgba(200,80,255,.5),rgba(255,60,60,.5))}
+#fs{color:var(--dim);display:grid;place-items:center;width:18px;height:18px}
+#fs:hover{color:var(--ink)}
+#fs .ico{width:16px;height:16px}
 .tracks{list-style:none;display:flex;flex-direction:column;gap:4px;font-size:15px}
 .tracks li button{color:var(--dim);display:flex;gap:14px;align-items:baseline;transition:color .2s}
 .tracks li button:hover,.tracks li button.on{color:var(--ink)}
@@ -73,7 +99,7 @@ body.clean .chrome:hover{opacity:1}
 .fill{position:absolute;left:0;top:9px;height:1px;background:var(--ink);width:0}
 .time{color:var(--dim);font-variant-numeric:tabular-nums;min-width:86px;text-align:right}
 
-#credit{position:fixed;right:max(30px,env(safe-area-inset-right));bottom:max(78px,calc(env(safe-area-inset-bottom) + 74px));z-index:3;
+#credit{position:fixed;right:max(30px,env(safe-area-inset-right));top:max(66px,calc(env(safe-area-inset-top) + 62px));z-index:3;
   text-align:right;font-size:12px;line-height:1.5;color:var(--dim);text-decoration:none;max-width:250px}
 #credit b{display:block;font:400 17px/1.2 var(--display);color:var(--ink);letter-spacing:.04em}
 #credit:hover b{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
@@ -102,7 +128,10 @@ body.clean .chrome:hover{opacity:1}
   .nav{gap:14px;font-size:13px}
   .nav #coverview{display:none}
   .tracks{font-size:14px}
-  #credit{bottom:auto;top:max(96px,calc(env(safe-area-inset-top) + 92px));right:18px;max-width:190px;font-size:11px}
+  #credit{top:max(84px,calc(env(safe-area-inset-top) + 80px));right:18px;max-width:190px;font-size:11px}
+  .side{grid-template-columns:1fr}
+  .stock{align-items:flex-start}
+  .slider span{width:auto;text-align:left}
   #credit b{font-size:15px}
   .keys{display:none}
   .chrome{padding:max(18px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom)) 18px}
@@ -124,9 +153,16 @@ body.clean .chrome:hover{opacity:1}
     <button data-mode="live" class="on">live</button>
     <button data-mode="exposure" title="leave the shutter open (e)">long exposure</button>
     <button id="develop" title="save a print (d)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.6" fill="none" d="M12.2 1.8c-.3 3.1-.1 6.4.3 9.1M12 22.3c.2-3.4 0-6.6-.4-9.6M1.9 11.7c3.2.4 6.6.1 9.3-.3M22.2 12.3c-3.3-.3-6.5-.1-9.5.3M4.6 4.4c2 2.1 4.2 4.5 6 6.2M19.5 19.7c-2.2-2.2-4.4-4.4-6.3-6.4M19.3 4.2c-2.1 2.2-4.3 4.3-6.2 6.3M4.4 19.6c2.3-2.1 4.4-4.2 6.3-6.2"/><circle cx="12" cy="12" r="1.9" stroke="none"/></svg>develop</button>
+    <button id="fs" title="full screen (f)" aria-label="full screen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke-width="1.5" d="M3.2 8.6c-.1-1.9 0-3.6.3-5.2 1.7-.2 3.5-.3 5.3-.2M15.3 3.3c1.8-.1 3.6 0 5.3.2.2 1.7.3 3.4.2 5.2M20.8 15.5c.1 1.8 0 3.5-.3 5.1-1.7.3-3.5.3-5.3.2M8.7 20.7c-1.8.2-3.6.1-5.3-.2-.2-1.6-.3-3.3-.2-5.1"/></svg></button>
   </nav>
   <div class="side">
     <ol class="tracks" id="tracks"></ol>
+    <aside class="stock" aria-label="film stock">
+      <div id="swatches"></div>
+      <div id="custom" hidden><span>apex</span><input type="color" value="#ff2a10" aria-label="apex colour"><span>body</span><input type="color" value="#ffb020" aria-label="body colour"><span>mouth</span><input type="color" value="#2050ff" aria-label="mouth colour"></div>
+      <label class="slider"><span>hue</span><input type="range" id="hue" min="-180" max="180" value="0" title="double-click to reset"><output></output></label>
+      <label class="slider"><span>react</span><input type="range" id="react" min="0" max="200" value="100"><output id="reactv">100%</output></label>
+    </aside>
     <div class="transport">
       <button id="play" aria-label="play"></button>
       <div class="line" id="seek"><div class="fill" id="fill"></div></div>
@@ -134,7 +170,7 @@ body.clean .chrome:hover{opacity:1}
     </div>
   </div>
 </div>
-<div class="keys">drag to turn &nbsp;·&nbsp; move through the light &nbsp;·&nbsp; space play &nbsp;·&nbsp; e exposure &nbsp;·&nbsp; d develop &nbsp;·&nbsp; h hide</div>
+<div class="keys">drag to turn &nbsp;·&nbsp; click to change stock &nbsp;·&nbsp; double-click for the cover &nbsp;·&nbsp; move through the light &nbsp;·&nbsp; space play &nbsp;·&nbsp; h hide</div>
 
 <div id="intro">
   <h1>etch</h1>

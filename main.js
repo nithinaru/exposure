@@ -73,22 +73,46 @@ const U = {
   uK: { value: 0 }, uPx: { value: DPR }, uHaze: { value: 0.3 }, uPower: { value: 0.35 },
 };
 
+// ---------- film stocks ----------
+// nine colours, apex to mouth. laserium is the cover
+const STOCKS = {
+  laserium:    [[1,.02,.01],[1,.05,.01],[1,.26,0],[1,.4,0],[1,.66,.02],[.25,.95,.12],[.02,.75,.85],[.03,.42,1],[.06,.2,1]],
+  ember:       [[1,.02,.01],[1,.05,.01],[1,.16,0],[1,.28,0],[1,.42,.02],[1,.55,.07],[1,.66,.18],[1,.74,.32],[1,.8,.45]],
+  glacier:     [[.55,.85,1],[.45,.8,1],[.25,.72,1],[.12,.62,1],[.06,.52,1],[.08,.42,1],[.18,.32,1],[.32,.22,1],[.45,.16,1]],
+  chlorophyll: [[1,.75,.03],[.95,.88,.04],[.65,1,.05],[.35,1,.1],[.12,1,.2],[.05,.92,.38],[.04,.8,.55],[.04,.66,.66],[.04,.5,.72]],
+  white:       [[1,.9,.8],[1,.92,.84],[1,.94,.88],[1,.95,.9],[1,.96,.92],[.96,.96,.95],[.92,.95,1],[.9,.94,1],[.88,.92,1]],
+};
+U.uPal = { value: Array.from({ length: 9 }, () => new THREE.Vector3()) };
+U.uHue = { value: 0 };
+let stock = 'laserium', REACT = 1;
+const lin = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }; // three converts hex to linear
+function customStock(a, b, c){
+  const A = lin(a), B = lin(b), Cc = lin(c), T = [0, .07, .21, .3, .38, .46, .55, .66, .89];
+  return T.map(t => t < 0.38 ? A.map((v, i) => v + (B[i] - v) * t / 0.38) : B.map((v, i) => v + (Cc[i] - v) * (t - 0.38) / 0.62));
+}
+function applyStock(cols){ cols.forEach((c, i) => U.uPal.value[i].set(c[0], c[1], c[2])); }
+applyStock(STOCKS.laserium);
+
 const glslCommon = /* glsl */`
   uniform float uTime, uGain, uBass, uMid, uHigh, uLoud, uKick, uSnare, uCent, uSpan, uHoverAmt, uPower;
   uniform vec3 uHover;
   uniform sampler2D uHist;
   // laser lines, as close to the spectral colours as sRGB allows
+  uniform vec3 uPal[9];
+  uniform float uHue;
+  vec3 hueShift(vec3 c, float a){ vec3 k = vec3(0.57735); float ca = cos(a); return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - ca); }
+  // the film stock: nine colours from the apex to the mouth
   vec3 ramp(float t){
-    vec3 c = vec3(1.0, 0.02, 0.01);
-    c = mix(c, vec3(1.0, 0.05, 0.01), smoothstep(0.02, 0.12, t));
-    c = mix(c, vec3(1.0, 0.26, 0.0),  smoothstep(0.17, 0.25, t));
-    c = mix(c, vec3(1.0, 0.4, 0.0), smoothstep(0.25, 0.35, t));
-    c = mix(c, vec3(1.0, 0.66, 0.02), smoothstep(0.35, 0.42, t));
-    c = mix(c, vec3(0.25, 0.95, 0.12), smoothstep(0.42, 0.5, t));
-    c = mix(c, vec3(0.02, 0.75, 0.85), smoothstep(0.5, 0.6, t));
-    c = mix(c, vec3(0.03, 0.42, 1.0),  smoothstep(0.6, 0.72, t));
-    c = mix(c, vec3(0.06, 0.2, 1.0),   smoothstep(0.78, 1.0, t));
-    return c;
+    vec3 c = uPal[0];
+    c = mix(c, uPal[1], smoothstep(0.02, 0.12, t));
+    c = mix(c, uPal[2], smoothstep(0.17, 0.25, t));
+    c = mix(c, uPal[3], smoothstep(0.25, 0.35, t));
+    c = mix(c, uPal[4], smoothstep(0.35, 0.42, t));
+    c = mix(c, uPal[5], smoothstep(0.42, 0.5, t));
+    c = mix(c, uPal[6], smoothstep(0.5, 0.6, t));
+    c = mix(c, uPal[7], smoothstep(0.6, 0.72, t));
+    c = mix(c, uPal[8], smoothstep(0.78, 1.0, t));
+    return max(hueShift(c, uHue), 0.0);
   }
   float g(float x, float w){ return exp(-x * x / (w * w)); }
   float hash(float n){ return fract(sin(n) * 43758.5453); }
@@ -165,21 +189,23 @@ const laserVert = /* glsl */`
     float sU = (sa - sb > 0.2) ? sa - fr * 0.008 : mix(sa, sb, fr); // a kick restart is a jump, don't draw across it
     float boost = pick(H(r0, 4.0 + col4), c);
 
-    vec3 p, col; float s, I = 1.0, loose;
+    vec3 p, col; float s, I = 1.0, loose, vSize = 1.0;
     if (b < NB){
       s = warp(fract(sU));
       float x = -0.86 + 1.7 * s;
-      float R = 0.035 + 0.3 * pow(min(s / 0.2, 1.0), 1.4) + 0.16 * smoothstep(0.18, 0.45, s) + 0.12 * smoothstep(0.45, 0.65, s) + 0.22 * smoothstep(0.62, 1.0, s);
+      float R = 0.035 + 0.3 * pow(min(s / 0.2, 1.0), 1.4) + 0.16 * smoothstep(0.18, 0.45, s) + 0.12 * smoothstep(0.45, 0.65, s) + 0.17 * smoothstep(0.62, 1.0, s);
       // ropes: every pass lands inside one of a few bundles, so fibres pack into strands with gaps between
       float pass = rot / 6.2832;
-      float bid = floor(pass / 16.0) + aBeam * 31.0;
-      float bundle = (hash(bid) - 0.5) * 0.16 + 0.03 * sin(pass * 0.011 + aBeam);
-      float fibre = (hash(floor(pass) + aBeam * 7.0) - 0.5) * 0.007;
+      // each pass lands right next to the last (smooth drift), so passes merge into ribbons like the cover,
+      // with only a fine fibre texture from the tiny fast wobble
+      float bid = aBeam * 31.0;
+      float bundle = 0.07 * sin(pass * 0.045 + aBeam * 1.3) + 0.04 * sin(pass * 0.13 + aBeam * 2.1);
+      float fibre = 0.004 * sin(pass * 1.7 + aBeam * 5.0);
       float bell = 1.0 - smoothstep(0.14, 0.22, s);
       R *= 1.0 + (bundle + fibre) * (1.0 - 0.8 * bell);
       R *= 1.0 - bell * 0.55 * hash(floor(pass) * 1.7 + aBeam); // the bell is solid, not a shell
       R *= 1.0 - 0.38 * smoothstep(0.12, 0.25, s) * (1.0 - smoothstep(0.42, 0.55, s)) * (0.5 + 0.5 * sin(rot * 0.0043 + aBeam * 2.3));
-      float x2 = (hash(bid + 3.1) - 0.5) * 0.05;
+      float x2 = 0.02 * sin(pass * 0.031 + aBeam * 2.0);
       float blue = smoothstep(0.55, 1.0, s);
       float roll = blue * (0.12 + 0.25 * sin(s * 37.0 + aBeam * 1.3)) + 0.03 * sin(s * 11.0);
       float yaw = blue * 0.28 * sin(s * 23.0 + 1.3 + aBeam);
@@ -191,12 +217,13 @@ const laserVert = /* glsl */`
       I = (0.45 + 0.5 * loud) * (1.0 + 1.6 * boost);
       I *= 1.0 + 0.9 * mid * g(s - cent, 0.14);
       I *= 1.0 + 0.8 * bell;
-      I *= 1.0 + 1.3 * g(s - 0.32, 0.1) + 0.6 * g(s - 0.48, 0.06) + 0.9 * smoothstep(0.6, 0.9, s);
+      I *= 1.0 + 0.55 * g(s - 0.32, 0.1) + 0.5 * g(s - 0.48, 0.06) + 0.35 * smoothstep(0.6, 0.9, s);
       float gl = hash(floor(aI * uN) + aBeam * 917.0 + floor(uTime * 24.0));
       I *= 1.0 + blue * high * (step(0.985, gl) * 6.0 + (gl - 0.5) * 0.5);
       float bl = fbm(vec3(cos(rot) * 1.3, sin(rot) * 1.3, rot * 0.0025 + aBeam * 7.0));
       I *= (0.55 + 0.45 * smoothstep(0.18, 0.5, bl)) * 1.2;
       loose = 0.015 + 0.05 * blue;
+      vSize = 1.0 + 0.7 * blue; // outer rings are long, so their spot spreads wider to stay continuous
     } else {
       // the curl: a teardrop loop that leaves the beam's tip, sweeps down-left and folds back
       float k = float(b - NB);
@@ -209,9 +236,10 @@ const laserVert = /* glsl */`
       vec2 sc = vec2(a * cos(phi) - bb * sin(phi), a * sin(phi) + bb * cos(phi));
       vec3 right = vec3(0.877, 0.0, -0.479), fwd = vec3(-0.479, 0.0, -0.877);
       p = vec3(0.66, 0.0, 0.0) + right * sc.x + vec3(0.0, sc.y, 0.0) + fwd * (0.07 * sin(th) + cb * 0.05);
-      col = mix(vec3(0.1, 0.55, 1.0), vec3(0.08, 0.3, 1.0), k);
+      col = mix(ramp(0.6), ramp(0.75), k); // follows the film stock
       I = (0.4 + 0.7 * loud + 1.4 * high) * 0.5;
       loose = 0.05;
+      vSize = 1.0;
     }
     // smoke drifts the paths a little
     vec3 t1 = vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05);
@@ -230,7 +258,7 @@ const laserVert = /* glsl */`
     else I *= dens * 0.5 * (1.0 + 1.3 * hs) * (uHaze + 2.2 * kick + 0.8 * snare);
     vCol = col * I * uK * uPower;
     vec4 mv = viewMatrix * vec4(p, 1.0);
-    gl_PointSize = uPx * (uLayer < 0.5 ? 12.0 : 70.0) * 3.0 / -mv.z;
+    gl_PointSize = uPx * (uLayer < 0.5 ? 20.0 * vSize : 70.0) * 3.0 / -mv.z;
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -239,7 +267,7 @@ const laserFrag = /* glsl */`
   varying vec3 vCol;
   void main(){
     vec2 c = gl_PointCoord - 0.5; float r2 = dot(c, c) * 4.0;
-    float I = uLayer < 0.5 ? exp(-r2 * 9.0) : exp(-r2 * 3.0) * (1.0 - r2);
+    float I = uLayer < 0.5 ? exp(-r2 * 7.0) : exp(-r2 * 3.0) * (1.0 - r2);
     gl_FragColor = vec4(vCol * max(I, 0.0), 1.0);
   }
 `;
@@ -272,7 +300,8 @@ const beamVert = /* glsl */`
     float u = aUV.x;
     vec3 a = vec3(mix(-1.04, 0.66, u), 0.0, 0.0);
     vec3 side = normalize(cross(vec3(1.0, 0.0, 0.0), cameraPosition - a));
-    float w = mix(0.01, 0.05, smoothstep(0.08, 0.35, u)) * (1.0 - 0.5 * smoothstep(0.7, 1.0, u));
+    // a spindle: hair-thin at the red end, fattest just left of centre, tapering to a fine blue tip
+    float w = 0.006 + 0.04 * exp(-pow((u - 0.42) / 0.26, 2.0));
     vUV = aUV;
     gl_Position = projectionMatrix * viewMatrix * vec4(a + side * aUV.y * w, 1.0);
   }
@@ -282,14 +311,12 @@ const beamFrag = /* glsl */`
   varying vec2 vUV;
   void main(){
     float u = vUV.x, v = vUV.y;
-    float core = exp(-v * v * 12.0), glow = exp(-v * v * 2.0) * 0.15;
-    vec3 c = mix(vec3(1.0, 0.06, 0.02), vec3(1.0, 0.4, 0.04), smoothstep(0.06, 0.2, u));
-    c = mix(c, vec3(1.0, 0.8, 0.35), smoothstep(0.2, 0.42, u));
-    c = mix(c, vec3(1.0, 0.9, 0.65), smoothstep(0.45, 0.65, u));
-    c = mix(c, vec3(0.45, 0.7, 1.0), smoothstep(0.75, 1.0, u));
-    float fade = smoothstep(0.0, 0.015, u) * (1.0 - smoothstep(0.78, 1.0, u));
-    float prof = mix(0.35, 1.0, smoothstep(0.06, 0.25, u));
-    float I = (core * 1.5 + glow * 0.6) * prof * fade * (0.55 + 0.6 * uLoud + 1.4 * uKick) * uPower;
+    float core = exp(-v * v * 7.0), glow = exp(-v * v * 1.5) * 0.2;
+    vec3 c = ramp(clamp(u * 0.95, 0.0, 1.0));
+    c = mix(c, vec3(1.0, 0.96, 0.86), 0.8 * exp(-pow((u - 0.5) / 0.2, 2.0)));
+    float fade = smoothstep(0.0, 0.015, u) * (1.0 - smoothstep(0.86, 1.0, u));
+    float prof = 0.3 + 0.7 * exp(-pow((u - 0.45) / 0.3, 2.0));
+    float I = (core * 2.4 + glow * 0.8) * prof * fade * (0.55 + 0.6 * uLoud + 1.4 * uKick) * uPower;
     gl_FragColor = vec4(c * I * uGain, 1.0);
   }
 `;
@@ -310,7 +337,7 @@ const beamFrag = /* glsl */`
   const m = new THREE.ShaderMaterial({
     uniforms: U,
     vertexShader: `uniform float uKick, uPx; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = uPx * 30.0 * (3.0 + uKick * 1.5) / -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uKick, uLoud, uGain, uPower; void main(){ float d = length(gl_PointCoord - 0.5); float I = exp(-d * d * 40.0) * 2.0 + exp(-d * d * 10.0) * 0.2; gl_FragColor = vec4(vec3(1.0, 0.08, 0.03) * I * 0.45 * (0.7 + uLoud + uKick * 1.5) * uPower * uGain, 1.0); }`,
+    fragmentShader: `${glslCommon} void main(){ float d = length(gl_PointCoord - 0.5); float I = exp(-d * d * 40.0) * 2.0 + exp(-d * d * 10.0) * 0.2; gl_FragColor = vec4(ramp(0.0) * I * 0.45 * (0.7 + uLoud + uKick * 1.5) * uPower * uGain, 1.0); }`,
     blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true,
   });
   scene.add(new THREE.Points(geo, m));
@@ -408,6 +435,41 @@ function updateHover(dt){
   const want = hoverOn && now - lastMove < 2500 ? 1 : 0;
   U.uHoverAmt.value += (want - U.uHoverAmt.value) * 0.08;
 }
+
+// ---------- darkroom controls ----------
+const NAMES = Object.keys(STOCKS).concat('yours');
+const css = cols => `linear-gradient(90deg, ${cols.filter((_, i) => i % 2 === 0).map(c => `rgb(${c.map(v => Math.round(Math.pow(Math.min(1, v), 1 / 2.2) * 255)).join(',')})`).join(',')})`;
+const picks = [...document.querySelectorAll('#custom input')];
+function setStock(name, quiet){
+  stock = name;
+  applyStock(name === 'yours' ? customStock(...picks.map(p => p.value)) : STOCKS[name]);
+  document.querySelectorAll('#swatches button').forEach(b => b.classList.toggle('on', b.dataset.s === name));
+  $('custom').hidden = name !== 'yours';
+  try { localStorage.setItem('etch.stock', name); } catch (e) {}
+  if (!quiet) toast(name === 'yours' ? 'your colours: apex, body, mouth' : name);
+}
+NAMES.forEach(n => {
+  const b = document.createElement('button'); b.dataset.s = n; b.title = n; b.setAttribute('aria-label', n);
+  b.style.background = n === 'yours' ? 'conic-gradient(#f33,#fc3,#3c6,#39f,#c3f,#f33)' : css(STOCKS[n]);
+  b.onclick = () => setStock(n); $('swatches').appendChild(b);
+});
+picks.forEach(p => p.oninput = () => setStock('yours', true));
+$('hue').oninput = e => { U.uHue.value = e.target.value * Math.PI / 180; };
+$('hue').ondblclick = e => { e.target.value = 0; U.uHue.value = 0; };
+$('react').oninput = e => { REACT = e.target.value / 100; $('reactv').textContent = e.target.value + '%'; };
+$('fs').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
+try { const saved = localStorage.getItem('etch.stock'); if (saved && NAMES.includes(saved)) setStock(saved, true); else setStock('laserium', true); } catch (e) { setStock('laserium', true); }
+// click the light to change stock, double-click to go back to the cover view
+let downAt = null, clickTimer = 0;
+canvas.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+canvas.addEventListener('pointerup', e => {
+  if (!downAt) return;
+  const still = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5 && performance.now() - downAt.t < 300;
+  downAt = null; if (!still) return;
+  clearTimeout(clickTimer);
+  clickTimer = setTimeout(() => setStock(NAMES[(NAMES.indexOf(stock) + 1) % (NAMES.length - 1)]), 260);
+});
+canvas.addEventListener('dblclick', () => { clearTimeout(clickTimer); coverView(); });
 
 // ---------- audio ----------
 // put your files in /audio. switching tracks keeps the timestamp, so you can A/B the mixes
@@ -602,16 +664,19 @@ function readAudio(dt){
   U.uLoud.value = F.loud.v * (1 - idle) + amb(1) * idle * 0.5;
   // paused: the beams keep scanning but dim right down, like the show between songs
   U.uPower.value += ((playing ? 1 : 0.55) - U.uPower.value) * (1 - Math.exp(-dt * 3));
-  U.uKick.value = kickEnv; U.uSnare.value = snareEnv;
+  U.uKick.value = kickEnv * REACT; U.uSnare.value = snareEnv * REACT;
   U.uCent.value = Math.min(0.95, Math.max(0.05, centroid * 1.1 - 0.05));
 
   // spin: mids (synths, vocals) drive the scanner speed. real scanners run tens of hz
-  rot += dt * 6.2832 * (30 + 16 * U.uMid.value);
+  rot += dt * 6.2832 * (32 + 14 * U.uMid.value);
   // walk: louder = faster sweeps. a kick restarts one beam at the spark (next whole number, s only ever grows)
-  const walk = 0.45 + 0.5 * U.uLoud.value;
-  if (kickHit){ const k = kicks++ % NB; beams[k].s = Math.floor(beams[k].s) + 1; beams[k].boost = 1; }
-  for (let b = 0; b < NBT; b++){ beams[b].s += dt * walk * (0.9 + b * 0.04); beams[b].boost *= Math.exp(-dt * 1.8); }
-  writeRow((head = (head + 1) % HN), rot, U.uLoud.value, kickEnv, snareEnv, U.uHigh.value, U.uMid.value, U.uBass.value, U.uCent.value);
+  const walk = 0.22 + 0.25 * U.uLoud.value; // slow walk = passes sit close together and merge
+  if (kickHit && REACT > 0.05){ const k = kicks++ % NB; beams[k].s = Math.floor(beams[k].s) + 1; beams[k].boost = Math.min(2, REACT); }
+  // a kicked beam shoots out fast while its boost lasts, so the wave still races across the cone
+  for (let b = 0; b < NBT; b++){ beams[b].s += dt * walk * (0.9 + b * 0.04) * (1 + 4 * beams[b].boost); beams[b].boost *= Math.exp(-dt * 1.8); }
+  // react: how hard the music drives the light (0 = a still photo, 2 = everything doubled)
+  const R = REACT, L = Math.max(0, Math.min(1.6, 0.3 + (U.uLoud.value - 0.3) * R));
+  writeRow((head = (head + 1) % HN), rot, L, kickEnv * R, snareEnv * R, U.uHigh.value * R, U.uMid.value * R, U.uBass.value * R, U.uCent.value);
   U.uHead.value = head; hTex.needsUpdate = true;
   // fog: bass thickens the haze, snares puff it
   U.uHaze.value = 0.25 + 0.6 * U.uBass.value + 0.8 * snareEnv;
@@ -649,6 +714,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'e') setMode(mode === 'live' ? 'exposure' : 'live');
   else if (e.key === 'd') develop();
   else if (e.key === 'h') document.body.classList.toggle('clean');
+  else if (e.key === 'f') $('fs').click();
   else if (e.key === 'c') coverView();
   else if (/^[1-9]$/.test(e.key) && TRACKS[+e.key - 1]){ if (!ac) start(+e.key - 1); else playTrack(+e.key - 1); }
 });
@@ -708,7 +774,7 @@ function frame(now){
   U.uWin.value = Math.min(HN / U.uFps.value * 0.98, mode === 'exposure' ? 33 : U.uTau.value * 1.6);
   const keep = Math.exp(-dt / (mode === 'exposure' ? 0.45 : 0.16));
   decayMat.uniforms.uA.value = 1 - keep;
-  U.uK.value = 0.21 * (1 - keep) * (10000 / SAMPLES) * Math.pow(U.uTau.value / 1.7, 0.08);
+  U.uK.value = 0.18 * (1 - keep) * (10000 / SAMPLES) * Math.pow(U.uTau.value / 1.7, 0.08);
   U.uGain.value = (1 - keep);
   renderer.autoClear = false;
   renderer.setRenderTarget(acc);
