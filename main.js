@@ -83,7 +83,7 @@ const STOCKS = {
   ye:         [[.32,.4,.7],[.3,.45,.75],[.28,.5,.78],[.25,.58,.76],[.22,.68,.68],[.3,.82,.5],[.45,.95,.25],[.55,1,.12],[.62,1,.05]],
   ksg:        [[1,.92,.35],[1,.82,.45],[1,.66,.55],[1,.55,.68],[.95,.55,.85],[.8,.6,1],[.62,.7,1],[.5,.8,1],[.45,.88,1]],
   donda:      [[1,.92,.84],[1,.93,.86],[1,.94,.88],[1,.95,.9],[1,.96,.92],[.97,.96,.95],[.94,.95,1],[.92,.94,1],[.9,.93,1]],
-  "vultures 1": [[1,0,0],[.85,.01,.01],[.6,.02,.02],[.45,.06,.06],[.5,.36,.36],[.62,.6,.6],[.75,.75,.76],[.86,.86,.88],[.95,.95,.97]],
+  "vultures 1": [[.55,.3,.17],[.66,.38,.22],[.78,.5,.32],[.86,.6,.42],[.8,.66,.54],[.72,.66,.6],[.8,.77,.72],[.9,.88,.84],[.98,.96,.92]],
 };
 U.uPal = { value: Array.from({ length: 9 }, () => new THREE.Vector3()) };
 U.uHue = { value: 0 };
@@ -634,7 +634,6 @@ async function playTrack(i){
   if (!ac) return;
   const t = TRACKS[i];
   stopDemo(); stopMic(); out.gain.value = MUTED ? 0 : 1; cur = i; renderTracks();
-  resetStrip(); // the film strip starts a fresh roll for every song
   if (ac.state !== 'running') ac.resume();
   if (t.demo){ audioEl.pause(); startDemo(); setPlayLabel(true); return; }
   if (t.mic){
@@ -935,66 +934,6 @@ document.querySelector('.mark').addEventListener('click', () => { if (document.b
 
 try { const su = localStorage.getItem('etch.ui'); setUI(UIS.includes(su) ? su : 'sleeve'); } catch (e) { setUI('sleeve'); }
 
-// ---------- the film strip ----------
-// the progress bar is a strip of 35mm film. every few seconds of song it develops a tiny frame of the light,
-// so the strip fills up with your listen. click a frame to go back to that moment.
-const FRAME_SEC = 4;
-const filmStrip = $('frames'), shots = new Map();
-let stripKey = '';
-function buildStrip(){
-  const dur = audioEl && TRACKS[cur] && TRACKS[cur].src ? audioEl.duration : 0;
-  const key = (TRACKS[cur] ? TRACKS[cur].name : '') + ':' + Math.round(dur || 0);
-  if (key === stripKey) return; stripKey = key; shots.clear(); filmStrip.innerHTML = '';
-  const n = dur ? Math.ceil(dur / FRAME_SEC) : 24;
-  for (let i = 0; i < n; i++){
-    const f = document.createElement('button'); f.className = 'frame'; f.dataset.i = i;
-    f.innerHTML = `<em>${i + 1}${i % 2 ? 'A' : ''}</em>`;
-    f.onclick = () => { if (audioEl && TRACKS[cur].src && audioEl.duration) audioEl.currentTime = Math.min(audioEl.duration - 0.2, i * FRAME_SEC); };
-    filmStrip.appendChild(f);
-  }
-}
-const thumb = document.createElement('canvas'); thumb.width = 96; thumb.height = 64;
-const tctx = thumb.getContext('2d');
-let lastShot = -1;
-function maybeShoot(){
-  const live = audioEl && TRACKS[cur] && TRACKS[cur].src && audioEl.duration;
-  const t = live ? audioEl.currentTime : U.uTime.value;
-  const i = Math.floor(t / FRAME_SEC);
-  if (i === lastShot) return; lastShot = i;
-  buildStrip();
-  const kids = filmStrip.children; if (!kids.length) return;
-  const slot = live ? kids[i] : kids[i % kids.length];
-  if (!slot) return;
-  const src = renderer.domElement, ar = src.width / src.height, w = src.height * 1.5;
-  tctx.fillStyle = '#000'; tctx.fillRect(0, 0, 96, 64);
-  tctx.drawImage(src, Math.max(0, (src.width - w) / 2), 0, Math.min(src.width, w), src.height, 0, 0, 96, 64);
-  slot.style.backgroundImage = `url(${thumb.toDataURL('image/jpeg', 0.7)})`;
-  slot.classList.add('shot');
-}
-function stripPlayhead(){
-  const live = audioEl && TRACKS[cur] && TRACKS[cur].src && audioEl.duration;
-  const n = filmStrip.children.length; if (!n) return;
-  const pos = live ? audioEl.currentTime / FRAME_SEC : (U.uTime.value / FRAME_SEC) % n;
-  const fw = filmStrip.children[0].offsetWidth + 2;
-  // keep the frame being exposed near the left third, the strip slides underneath
-  const follow = Math.max(0, pos * fw - $('film').clientWidth * 0.33);
-  const maxX = Math.max(0, n * fw - $('film').clientWidth);
-  // if you've been browsing with the trackpad, stay put for a moment, then glide back to the live frame
-  if (performance.now() - browseAt > 2600) browseX += (follow - browseX) * 0.08;
-  browseX = Math.min(maxX, Math.max(0, browseX));
-  filmStrip.style.transform = `translateX(${-browseX}px)`;
-  $('gate').style.left = `${pos * fw - browseX}px`;
-}
-let browseX = 0, browseAt = -1e9;
-function resetStrip(){ stripKey = ''; lastShot = -1; browseX = 0; browseAt = -1e9; filmStrip.innerHTML = ''; filmStrip.style.transform = 'translateX(0px)'; }
-// two-finger swipe (sideways or up/down) slides through the frames
-$('film').addEventListener('wheel', e => {
-  e.preventDefault();
-  browseX += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-  browseAt = performance.now();
-}, { passive: false });
-$('edge').textContent = 'ETCH 1973  ▸  LASERIUM STOCK  ▸  OUT OF MY MIND  ▸  ' + new Date().getFullYear() + '  ▸  ';
-
 // ---------- loop ----------
 let last = performance.now(), lastTouch = -1e9;
 controls.addEventListener('start', () => { lastTouch = performance.now(); fly = null; dragging = true; });
@@ -1053,7 +992,6 @@ function frame(now){
   } else if (TRACKS[cur]){ $('fill').style.width = '0'; $('time').textContent = TRACKS[cur].mic ? 'live input' : 'synth'; }
 
   composer.render(dt);
-  if (ac) { maybeShoot(); stripPlayhead(); }
   if (wantShot){ wantShot = false; printShot(); }
   requestAnimationFrame(frame);
 }

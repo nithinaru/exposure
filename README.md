@@ -61,7 +61,7 @@ The whole piece sways like a body to the song's energy instead of bouncing on ev
   <img src="media/program.png" width="49%" alt="program interface">
 </p>
 
-**sleeve** lays it out like a record, with a strip of 35 mm film along the bottom that develops a frame every few seconds. Click a frame to jump back. **program** folds everything into a printed 1973 show program.
+**sleeve** lays it out like a record sleeve. **program** folds everything into a printed 1973 show program.
 
 Play your own song, use the mic, or try the demo. Hit **develop** to save a print.
 
