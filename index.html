@@ -63,7 +63,11 @@ body.clean .chrome:hover{opacity:1}
 .tracks li button.on i{color:var(--ink)}
 
 .transport{display:flex;align-items:center;gap:18px;font-size:13px}
-#play{min-width:46px;text-align:left}
+#play{width:30px;height:30px;display:grid;place-items:center;margin-left:-6px}
+.ico{display:block;fill:currentColor;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round}
+#develop{display:inline-flex;gap:7px;align-items:baseline}
+#develop .ico{width:15px;height:15px;transform:translateY(2px);transition:transform .5s}
+#develop:hover .ico{transform:translateY(2px) rotate(40deg)}
 .line{flex:1;height:18px;position:relative;cursor:pointer}
 .line::before{content:"";position:absolute;left:0;right:0;top:9px;height:1px;background:var(--faint)}
 .fill{position:absolute;left:0;top:9px;height:1px;background:var(--ink);width:0}
@@ -119,12 +123,12 @@ body.clean .chrome:hover{opacity:1}
     <button id="coverview" title="back to the cover angle (c)">cover</button>
     <button data-mode="live" class="on">live</button>
     <button data-mode="exposure" title="leave the shutter open (e)">long exposure</button>
-    <button id="develop" title="save a print (d)">develop</button>
+    <button id="develop" title="save a print (d)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.6" fill="none" d="M12.2 1.8c-.3 3.1-.1 6.4.3 9.1M12 22.3c.2-3.4 0-6.6-.4-9.6M1.9 11.7c3.2.4 6.6.1 9.3-.3M22.2 12.3c-3.3-.3-6.5-.1-9.5.3M4.6 4.4c2 2.1 4.2 4.5 6 6.2M19.5 19.7c-2.2-2.2-4.4-4.4-6.3-6.4M19.3 4.2c-2.1 2.2-4.3 4.3-6.2 6.3M4.4 19.6c2.3-2.1 4.4-4.2 6.3-6.2"/><circle cx="12" cy="12" r="1.9" stroke="none"/></svg>develop</button>
   </nav>
   <div class="side">
     <ol class="tracks" id="tracks"></ol>
     <div class="transport">
-      <button id="play">play</button>
+      <button id="play" aria-label="play"></button>
       <div class="line" id="seek"><div class="fill" id="fill"></div></div>
       <div class="time" id="time">0:00 / 0:00</div>
     </div>

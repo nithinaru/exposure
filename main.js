@@ -483,7 +483,11 @@ function startDemo(){
   demo = { nodes, out: o, timer };
 }
 
-function setPlayLabel(p){ $('play').textContent = p ? 'pause' : 'play'; }
+// hand-drawn play / pause, a bit wobbly on purpose
+const ICON_PLAY = '<svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.4" d="M6.4 3.6c-.5 5.4-.4 11.3.3 16.9 4.6-2.4 9.3-5.1 13.4-8.3C16.2 9 11.3 6 6.4 3.6z"/></svg>';
+const ICON_PAUSE = '<svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.4" d="M6.3 4.1c-.2 5.3 0 10.6.6 15.9l3.1-.2c-.5-5.3-.6-10.6-.4-15.9zM14.4 4.3c.3 5.2.2 10.5-.3 15.6l3.2.2c.4-5.3.4-10.6.1-15.9z"/></svg>';
+function setPlayLabel(p){ const b = $('play'); b.innerHTML = p ? ICON_PAUSE : ICON_PLAY; b.setAttribute('aria-label', p ? 'pause' : 'play'); }
+setPlayLabel(false);
 $('play').onclick = () => togglePlay();
 function togglePlay(){
   if (!ac){ start(); return; }
