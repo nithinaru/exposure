@@ -631,6 +631,10 @@ async function playTrack(i){
   const t = TRACKS[i];
   const wasPos = (cur >= 0 && TRACKS[cur].src && !audioEl.paused) ? audioEl.currentTime : 0;
   stopDemo(); stopMic(); out.gain.value = MUTED ? 0 : 1; cur = i; renderTracks();
+// songs that aren't on the server (the mp3s are kept out of the repo) quietly drop off the list
+TRACKS.filter(t => t.src && !t.src.startsWith('blob:')).forEach(t => {
+  fetch(t.src, { method: 'HEAD' }).then(r => { if (!r.ok) throw 0; }).catch(() => { const i = TRACKS.indexOf(t); if (i >= 0 && i !== cur){ TRACKS.splice(i, 1); if (cur > i) cur--; renderTracks(); } });
+});
   if (ac.state !== 'running') ac.resume();
   if (t.demo){ audioEl.pause(); startDemo(); setPlayLabel(true); return; }
   if (t.mic){
@@ -903,7 +907,7 @@ function printShot(){
   c2.textAlign = 'right';
   c2.fillText(`${mode === 'exposure' ? 'EXPOSURE ' + fmt(secs) : 'LIVE FRAME'}  ·  ${new Date().toLocaleDateString()}`, ex.width - pad, ex.height - pad);
   $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
-  ex.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `exposure-${Date.now()}.png`; a.click(); });
+  ex.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `etch-${Date.now()}.png`; a.click(); });
   toast('developed. saved to downloads');
 }
 
@@ -1096,5 +1100,5 @@ function start(i = 0){
   initAudio();
   playTrack(i);
 }
-$('intro').onclick = () => start(0);
+$('intro').onclick = () => start(0); // track 0 is the song if it's there, otherwise the demo
 window.__exposure = { setUI, setVersion, versions, hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, composer, renderer, wake };
