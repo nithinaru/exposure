@@ -323,6 +323,7 @@ const idleFreq = new Uint8Array(1024), idleWave = new Float32Array(2048);
 const ctx = {
   THREE, U, get glslCommon(){ return glslCommon; }, mobile, DPR, renderer, camera, controls, lightScene,
   hist: { HN, HW }, pointer: null, acc: null,
+  subpasses: () => (mode === 'exposure' ? 5 : 1),
   audio(){
     if (an && ac && ac.state === 'running' && freq) return { freq, wave, sampleRate: ac.sampleRate, fftSize: an.fftSize };
     // nothing playing: a quiet made-up signal so every version still breathes
@@ -333,20 +334,20 @@ const ctx = {
   },
 };
 const VERSION_LIST = [
-  { key: 'scanner', tip: 'laser beams spinning and sweeping, burned into a 3d long exposure' },
+  { key: 'og', label: 'OG', tip: 'the cover: laser beams sweeping through smoke, burned into a 3d long exposure' },
   { key: 'waveform', tip: 'the audio signal drives the beam: every ring is the shape of the sound' },
-  { key: 'spectrum', tip: 'a 3d waterfall: each ring is a live frequency plot flowing down the cone' },
   { key: 'photons', tip: 'light as particles pouring out of the spark, kicks send shells of light' },
   { key: 'beams', tip: 'a laser fan through fog, every ray carries a frequency band' },
   { key: 'liquid', tip: 'a 60s liquid light show: the light feeds back into itself and melts' },
   { key: 'tunnel', tip: 'inside the cone, flying down it' },
 ];
-const versions = { scanner: { scene: lightScene, trail: 0.08, base: true, scanner: true } };
-let V = versions.scanner, vkey = 'scanner';
+const versions = {};
+let V = { scene: lightScene, trail: 0.08, base: true, scanner: true }, vkey = 'og';
 async function setVersion(key, quiet){
   const item = VERSION_LIST.find(v => v.key === key); if (!item) return;
   if (!versions[key]){
-    try { versions[key] = (await import(`./versions/${key}.js`)).create(ctx); }
+    // OG is the scanner poured through a light touch of the liquid feedback, so it smokes a little
+    try { versions[key] = key === 'og' ? (await import('./versions/liquid.js')).create(ctx, { og: true }) : (await import(`./versions/${key}.js`)).create(ctx); }
     catch (e){ console.error(e); toast(`couldn't load ${key}`); return; }
   }
   V = versions[key]; vkey = key;
@@ -503,6 +504,26 @@ function updateHover(dt){
   U.uHoverAmt.value += (want - U.uHoverAmt.value) * 0.08;
 }
 
+// ---------- hand-drawn icons, a little wobbly on purpose ----------
+const ICON = {
+  og: '<path d="M3.2 12.1c2.6-.2 5.3-.1 8 .1M5.4 12c2.4-3.6 7-6.8 14.6-7.6M5.6 12.2c2.6 3.4 7.2 6.6 14.4 7.3M19.8 4.6c1.6 2.3 2 12.4-.1 14.8"/><circle cx="2.8" cy="12.1" r="1.3" fill="currentColor" stroke="none"/>',
+  waveform: '<path d="M2.5 12.3c1.6-4.8 3-5 4.4.1s2.9 5.2 4.5-.2 3-5.3 4.6.1 2.8 4.9 4.6-.3"/>',
+  photons: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.5"/><circle cx="10" cy="8.4" r="1.2"/><circle cx="10.6" cy="15.2" r="1.1"/><circle cx="15.4" cy="5.6" r="1"/><circle cx="16.2" cy="12.4" r="1.3"/><circle cx="15" cy="18.6" r=".9"/><circle cx="20.4" cy="9" r=".8"/><circle cx="20.6" cy="16" r=".9"/></g>',
+  beams: '<path d="M3 12.2l17.6-8M3 12l18.2-2.6M3.1 12.1l18 2.9M3 12.2l17.4 7.6"/>',
+  liquid: '<path d="M12.1 3.2c-2.6 4.2-6.1 7.6-6 11.2.1 3.5 2.7 6 6 6s5.9-2.6 5.9-6c0-3.6-3.4-7-5.9-11.2zM9.2 15c.2 1.5 1.1 2.5 2.6 2.8"/>',
+  tunnel: '<path d="M12 12.2c.6-.9 1.9-.4 1.8.7-.2 1.6-2.4 2-3.5.8-1.6-1.8-.6-4.6 1.6-5.1 3-.7 5.6 1.8 5.3 4.8-.4 3.9-4.6 6.1-8.2 4.8-4.3-1.6-5.6-7-3-10.7"/>',
+  live: '<path d="M2.6 12.2c2.6-4.4 6-6.4 9.4-6.4s6.9 2 9.5 6.3c-2.6 4.3-6 6.3-9.5 6.3s-6.8-2-9.4-6.2z"/><circle cx="12" cy="12.1" r="2.5"/>',
+  exposure: '<path d="M6.2 3.4c3.8.2 7.7.2 11.6-.1M6.3 20.7c3.8-.2 7.7-.2 11.6.1M7 3.6c.2 3.8 2.6 6.4 5 8.3 2.4 1.9 4.9 4.6 5 8.6M17.2 3.5c-.2 3.9-2.7 6.4-5.1 8.4-2.3 1.9-4.8 4.5-4.9 8.6"/>',
+  shutter: '<path d="M12 3.1c4.9 0 8.9 4 8.9 8.9s-4 8.9-8.9 8.9S3.1 16.9 3.1 12 7.1 3.1 12 3.1zM9.1 3.6l5.6 9.6M20.6 9.5l-11 .1M17.4 19.1l-5.6-9.5M3.6 14.7l11 .1"/>',
+  smoke: '<path d="M5 20.3c-1.8-3.2 1.6-4.6.4-7.8-.9-2.4-2.3-3.5-.8-6.4M11.8 20.6c-2.3-3.6 2.1-5.4.6-9.1-1-2.6-2.5-4.3-.4-7.4M18.6 20.2c-1.7-3 1.4-4.4.3-7.4-.8-2.2-2-3.4-.5-6"/>',
+  react: '<path d="M2.4 12.3h4.4l2-5.6 3.3 11.2 2.4-8.1 1.6 2.6h5.6"/>',
+  upload: '<path d="M12 18.6V5.6M7.2 10.1c1.7-1.6 3.3-3.2 4.8-4.8 1.6 1.6 3.2 3.2 4.9 4.8M5 20.4c4.6.2 9.3.2 14 0"/>',
+};
+const ico = (k, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[k] || ''}</svg>`;
+document.querySelector('[data-mode="live"]').insertAdjacentHTML('afterbegin', ico('live'));
+document.querySelector('[data-mode="exposure"]').insertAdjacentHTML('afterbegin', ico('exposure'));
+document.querySelectorAll('.dial').forEach(d => d.insertAdjacentHTML('afterbegin', ico(d.dataset.k)));
+
 // ---------- darkroom ----------
 // film stocks as a second tracklist, and three dials you scrub by dragging the number sideways
 const NAMES = Object.keys(STOCKS).concat('yours');
@@ -527,7 +548,7 @@ NAMES.forEach(n => {
 picks.forEach(p => p.oninput = () => setStock('yours', true));
 try { const saved = localStorage.getItem('etch.stock'); setStock(saved && NAMES.includes(saved) ? saved : 'laserium', true); } catch (e) { setStock('laserium', true); }
 
-let SHUTTER = 1.7;
+let SHUTTER = 0.8;
 const DIALS = {
   shutter: { min: 0.3, max: 6, v: SHUTTER, fmt: v => v.toFixed(1) + 's', set: v => { SHUTTER = v; } },
   smoke:   { min: 0, max: 2, v: 0.7, fmt: v => Math.round(v * 100) + '%', set: v => { U.uSmoke.value = v; } },
@@ -543,7 +564,7 @@ document.querySelectorAll('.dial').forEach(el => {
   const up = () => { x0 = null; el.classList.remove('drag'); };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   el.addEventListener('wheel', e => { e.preventDefault(); put(d.v - Math.sign(e.deltaY) * (d.max - d.min) / 40); }, { passive: false });
-  el.addEventListener('dblclick', () => put({ shutter: 1.7, smoke: 0.7, react: 1 }[el.dataset.k]));
+  el.addEventListener('dblclick', () => put({ shutter: 0.8, smoke: 0.7, react: 1 }[el.dataset.k]));
   el.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowUp') put(d.v + (d.max - d.min) / 40); if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') put(d.v - (d.max - d.min) / 40); });
   put(d.v);
 });
@@ -562,7 +583,7 @@ canvas.addEventListener('dblclick', () => { clearTimeout(clickTimer); coverView(
 
 VERSION_LIST.forEach((v, i) => {
   const b = document.createElement('button'); b.dataset.v = v.key; b.title = v.tip;
-  b.innerHTML = `<i>${['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'][i]}</i>${v.key}`;
+  b.innerHTML = `${ico(v.key)}${v.label || v.key}`;
   b.onclick = () => setVersion(v.key); $('versions').appendChild(b);
 });
 
@@ -676,7 +697,7 @@ function renderTracks(){
     li.appendChild(b); el.appendChild(li);
   };
   TRACKS.forEach((t, i) => add(t.name, i === cur, () => { if (!ac) start(i); else playTrack(i); }, ROMAN[i] || i + 1));
-  add('your own song', false, () => $('file').click(), '+');
+  add('your own song', false, () => $('file').click(), ico('upload', 'ic ic-sm'));
 }
 // your own song: file picker or drag-and-drop, it never leaves your browser
 function addFile(f){
@@ -858,7 +879,7 @@ controls.addEventListener('start', () => { lastTouch = performance.now(); fly = 
 controls.addEventListener('end', () => { lastTouch = performance.now(); dragging = false; });
 clearAcc();
 ctx.acc = acc; ctx.pointer = ndc;
-try { const sv = localStorage.getItem('etch.version'); setVersion(sv && VERSION_LIST.some(v => v.key === sv) ? sv : 'scanner', true); } catch (e) { setVersion('scanner', true); }
+try { const sv = localStorage.getItem('etch.version'); setVersion(sv && VERSION_LIST.some(v => v.key === sv) ? sv : 'og', true); } catch (e) { setVersion('og', true); }
 let fpsN = 0, fpsT = performance.now();
 function frame(now){
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
