@@ -146,6 +146,8 @@ const laserVert = /* glsl */`
       // each pass lands a hair off the last one, so the rings bundle up like fibres
       R *= 1.0 + 0.045 * sin(rot * 0.0137 + aBeam) + 0.025 * sin(rot * 0.0071 + aBeam * 3.0) + 0.012 * sin(rot * 0.21 + aBeam);
       float x2 = 0.02 * sin(rot * 0.019 + aBeam * 2.0);
+      // the scanner's amplitude drifts between passes, so the orange body fills in instead of staying hollow
+      R *= 1.0 - 0.38 * smoothstep(0.12, 0.25, s) * (1.0 - smoothstep(0.42, 0.55, s)) * (0.5 + 0.5 * sin(rot * 0.0043 + aBeam * 2.3));
       float blue = smoothstep(0.55, 1.0, s);
       float roll = blue * (0.12 + 0.25 * sin(s * 37.0 + aBeam * 1.3)) + 0.03 * sin(s * 11.0);
       float yaw = blue * 0.28 * sin(s * 23.0 + 1.3 + aBeam);
@@ -456,12 +458,14 @@ const TRACKS = [
   { name: 'mic', mic: true },
 ];
 const DEMO = 2;
+const MUTED = new URLSearchParams(location.search).has('mute'); // ?mute: analyse but stay silent (for testing)
 let ac, an, out, freq, audioEl, cur = -1, demo = null, mic = null, pendingPos = 0;
 
 function initAudio(){
   ac = new (window.AudioContext || window.webkitAudioContext)();
   an = ac.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.5;
   out = ac.createGain(); an.connect(out); out.connect(ac.destination);
+  if (MUTED) out.gain.value = 0;
   freq = new Uint8Array(an.frequencyBinCount);
   audioEl = new Audio(); audioEl.crossOrigin = 'anonymous'; audioEl.preload = 'auto';
   audioEl.addEventListener('ended', () => playTrack(cur));
@@ -476,7 +480,7 @@ async function playTrack(i){
   if (!ac) return;
   const t = TRACKS[i];
   const wasPos = (cur >= 0 && TRACKS[cur].src && !audioEl.paused) ? audioEl.currentTime : 0;
-  stopDemo(); stopMic(); out.gain.value = 1; cur = i; renderTracks();
+  stopDemo(); stopMic(); out.gain.value = MUTED ? 0 : 1; cur = i; renderTracks();
   if (ac.state !== 'running') ac.resume();
   if (t.demo){ audioEl.pause(); startDemo(); setPlayLabel(true); return; }
   if (t.mic){
