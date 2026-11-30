@@ -51,7 +51,7 @@ The whole piece sways like a body to the song's energy instead of bouncing on ev
 </p>
 
 <p align="center">
-  <code>laserium</code> · <code>graduation</code> · <code>808s</code> · <code>yeezus</code> · <code>donda</code> · <code>yours</code>
+  <code>laserium</code> · <code>graduation</code> · <code>808s</code> · <code>yeezus</code> · <code>tlop</code> · <code>ye</code> · <code>ksg</code> · <code>donda</code> · <code>vultures 1</code> · <code>yours</code>
 </p>
 
 ### Two ways to use it

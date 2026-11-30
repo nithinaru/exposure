@@ -79,7 +79,11 @@ const STOCKS = {
   graduation: [[1,.12,.45],[1,.18,.6],[1,.3,.75],[.95,.42,.88],[.78,.5,1],[.58,.56,1],[.38,.7,1],[.3,.82,1],[.55,.92,1]],
   "808s":     [[1,.03,.06],[1,.05,.1],[.75,.74,.82],[.68,.72,.86],[.62,.7,.9],[.56,.68,.95],[.5,.64,1],[.44,.6,1],[.4,.55,1]],
   yeezus:     [[1,0,0],[1,.01,.005],[1,.03,.01],[1,.06,.03],[1,.12,.06],[1,.22,.14],[1,.4,.3],[1,.62,.52],[1,.84,.76]],
+  tlop:       [[1,.12,0],[1,.22,0],[1,.36,.02],[1,.48,.1],[1,.58,.26],[1,.55,.42],[1,.45,.52],[1,.38,.58],[1,.32,.62]],
+  ye:         [[.32,.4,.7],[.3,.45,.75],[.28,.5,.78],[.25,.58,.76],[.22,.68,.68],[.3,.82,.5],[.45,.95,.25],[.55,1,.12],[.62,1,.05]],
+  ksg:        [[1,.92,.35],[1,.82,.45],[1,.66,.55],[1,.55,.68],[.95,.55,.85],[.8,.6,1],[.62,.7,1],[.5,.8,1],[.45,.88,1]],
   donda:      [[1,.92,.84],[1,.93,.86],[1,.94,.88],[1,.95,.9],[1,.96,.92],[.97,.96,.95],[.94,.95,1],[.92,.94,1],[.9,.93,1]],
+  "vultures 1": [[1,0,0],[.85,.01,.01],[.6,.02,.02],[.45,.06,.06],[.5,.36,.36],[.62,.6,.6],[.75,.75,.76],[.86,.86,.88],[.95,.95,.97]],
 };
 U.uPal = { value: Array.from({ length: 9 }, () => new THREE.Vector3()) };
 U.uHue = { value: 0 };
@@ -630,6 +634,7 @@ async function playTrack(i){
   if (!ac) return;
   const t = TRACKS[i];
   stopDemo(); stopMic(); out.gain.value = MUTED ? 0 : 1; cur = i; renderTracks();
+  resetStrip(); // the film strip starts a fresh roll for every song
   if (ac.state !== 'running') ac.resume();
   if (t.demo){ audioEl.pause(); startDemo(); setPlayLabel(true); return; }
   if (t.mic){
@@ -981,6 +986,7 @@ function stripPlayhead(){
   $('gate').style.left = `${pos * fw - browseX}px`;
 }
 let browseX = 0, browseAt = -1e9;
+function resetStrip(){ stripKey = ''; lastShot = -1; browseX = 0; browseAt = -1e9; filmStrip.innerHTML = ''; filmStrip.style.transform = 'translateX(0px)'; }
 // two-finger swipe (sideways or up/down) slides through the frames
 $('film').addEventListener('wheel', e => {
   e.preventDefault();
