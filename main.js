@@ -76,11 +76,11 @@ const U = {
 // ---------- film stocks ----------
 // nine colours, apex to mouth. laserium is the cover
 const STOCKS = {
-  laserium:    [[1,.02,.01],[1,.05,.01],[1,.26,0],[1,.4,0],[1,.66,.02],[.25,.95,.12],[.02,.75,.85],[.03,.42,1],[.06,.2,1]],
-  ember:       [[1,.02,.01],[1,.05,.01],[1,.16,0],[1,.28,0],[1,.42,.02],[1,.55,.07],[1,.66,.18],[1,.74,.32],[1,.8,.45]],
-  glacier:     [[.55,.85,1],[.45,.8,1],[.25,.72,1],[.12,.62,1],[.06,.52,1],[.08,.42,1],[.18,.32,1],[.32,.22,1],[.45,.16,1]],
-  chlorophyll: [[1,.75,.03],[.95,.88,.04],[.65,1,.05],[.35,1,.1],[.12,1,.2],[.05,.92,.38],[.04,.8,.55],[.04,.66,.66],[.04,.5,.72]],
-  white:       [[1,.9,.8],[1,.92,.84],[1,.94,.88],[1,.95,.9],[1,.96,.92],[.96,.96,.95],[.92,.95,1],[.9,.94,1],[.88,.92,1]],
+  laserium:   [[1,.02,.01],[1,.05,.01],[1,.26,0],[1,.4,0],[1,.66,.02],[.25,.95,.12],[.02,.75,.85],[.03,.42,1],[.06,.2,1]],
+  graduation: [[1,.12,.45],[1,.18,.6],[1,.3,.75],[.95,.42,.88],[.78,.5,1],[.58,.56,1],[.38,.7,1],[.3,.82,1],[.55,.92,1]],
+  "808s":     [[1,.03,.06],[1,.05,.1],[.75,.74,.82],[.68,.72,.86],[.62,.7,.9],[.56,.68,.95],[.5,.64,1],[.44,.6,1],[.4,.55,1]],
+  yeezus:     [[1,0,0],[1,.01,.005],[1,.03,.01],[1,.06,.03],[1,.12,.06],[1,.22,.14],[1,.4,.3],[1,.62,.52],[1,.84,.76]],
+  donda:      [[1,.92,.84],[1,.93,.86],[1,.94,.88],[1,.95,.9],[1,.96,.92],[.97,.96,.95],[.94,.95,1],[.92,.94,1],[.9,.93,1]],
 };
 U.uPal = { value: Array.from({ length: 9 }, () => new THREE.Vector3()) };
 U.uHue = { value: 0 };
@@ -146,17 +146,19 @@ hTex.minFilter = hTex.magFilter = THREE.NearestFilter; hTex.needsUpdate = true;
 let head = 0;
 U.uHF = { value: hTex }; U.uHead = { value: 0 }; U.uFps = { value: 60 }; U.uTau = { value: 2.6 }; U.uWin = { value: 6 };
 
-const SAMPLES = mobile ? 3000 : 10000, HAZE_SAMPLES = mobile ? 250 : 800;
+const SAMPLES = mobile ? 3000 : 9000;
+// each sample is a short segment of the beam's path, from one moment to the next. neighbouring segments
+// meet end to end, so every pass is one continuous stroke (no dots), and a segment's brightness is its
+// share of light spread over its length: fast stretches go thin and dim, slow turns pile up, like film.
 const laserVert = /* glsl */`
   ${glslCommon}
   #define NB ${NB}
-  uniform float uK, uPx, uHaze, uLayer, uN, uHead, uFps, uTau, uWin;
+  uniform float uK, uPx, uN, uHead, uFps, uTau, uWin, uSub, uSubN, uBounce, uBdir, uTwist, uBreath, uShimmer, uNow, uSmoke;
   uniform sampler2D uHF;
   uniform vec4 uWake[8];
   uniform vec3 uView;
-  attribute float aBeam, aI;
-  attribute vec2 aRnd;
-  varying vec3 vCol;
+  attribute float aBeam, aI, aEnd, aSide;
+  varying vec3 vCol; varying float vSide;
   vec4 H(float row, float col){ return texture2D(uHF, vec2((col + 0.5) / ${HW}.0, (row + 0.5) / ${HN}.0)); }
   float pick(vec4 v, int c){ return c == 0 ? v.x : (c == 1 ? v.y : (c == 2 ? v.z : v.w)); }
   float n3(vec3 p){
@@ -166,87 +168,81 @@ const laserVert = /* glsl */`
                mix(mix(hash(n + 113.0), hash(n + 114.0), f.x), mix(hash(n + 170.0), hash(n + 171.0), f.x), f.y), f.z);
   }
   float fbm(vec3 p){ return 0.5 * n3(p) + 0.25 * n3(p * 2.03 + 1.7) + 0.125 * n3(p * 4.01 + 3.1); }
-  // beam time -> place on the cone. it lingers in the bell and the orange, like the photo
   float warp(float u){
     if (u < 0.24) return u / 0.24 * 0.2;
     if (u < 0.62) return 0.2 + (u - 0.24) / 0.38 * 0.25;
     if (u < 0.75) return 0.45 + (u - 0.62) / 0.13 * 0.15;
     return 0.6 + (u - 0.75) / 0.25 * 0.4;
   }
-  void main(){
-    int b = int(aBeam + 0.5);
-    // pick a moment in the past. exponential, so every moment of the shutter gets the same light
-    float u = clamp(aI + fract(aRnd.x + uTime * 7.31) / uN, 0.0, 0.9999);
-    float age = -uTau * log(1.0 - u * (1.0 - exp(-uWin / uTau)));
+  // where the beam was at shutter position u (0 = now, 1 = oldest), its colour and power then
+  vec3 beamAt(float u, int b, out vec3 col, out float I, out float wide){
+    float age = -uTau * log(1.0 - clamp(u, 0.0, 0.9999) * (1.0 - exp(-uWin / uTau)));
     float af = age * uFps, k0 = floor(af), fr = af - k0;
     float r0 = mod(uHead - k0 + ${HN}.0, ${HN}.0), r1 = mod(uHead - k0 - 1.0 + ${HN}.0, ${HN}.0);
     vec4 g0 = H(r0, 0.0), g1 = H(r1, 0.0); // rot, loud, kick, snare
     vec4 m0 = H(r0, 1.0);                  // high, mid, bass, centroid
-    float loud = g0.y, kick = g0.z, snare = g0.w, high = m0.x, mid = m0.y, bass = m0.z, cent = m0.w;
-    float rot = mix(g0.x, g1.x, fr) * (1.0 + aBeam * 0.071) + aBeam * 1.7;
-    float col4 = floor(aBeam / 4.0); int c = b - int(col4) * 4;
-    float sa = pick(H(r0, 2.0 + col4), c), sb = pick(H(r1, 2.0 + col4), c);
-    float sU = (sa - sb > 0.2) ? sa - fr * 0.008 : mix(sa, sb, fr); // a kick restart is a jump, don't draw across it
-    float boost = pick(H(r0, 4.0 + col4), c);
-
-    vec3 p, col; float s, I = 1.0, loose, vSize = 1.0;
+    float loud = g0.y, high = m0.x, mid = m0.y, bass = m0.z, cent = m0.w;
+    float fb = float(b);
+    float rot = mix(g0.x, g1.x, fr) * (1.0 + fb * 0.071) + fb * 1.7;
+    float col4 = floor(fb / 4.0); int c = b - int(col4) * 4;
+    vec3 p; float s, loose;
+    wide = 1.0;
     if (b < NB){
+      float sa = pick(H(r0, 2.0 + col4), c), sb = pick(H(r1, 2.0 + col4), c);
+      float sU = (sa - sb > 0.2) ? sa - fr * 0.008 : mix(sa, sb, fr);
+      float boost = pick(H(r0, 4.0 + col4), c);
       s = warp(fract(sU));
       float x = -0.86 + 1.7 * s;
       float R = 0.035 + 0.3 * pow(min(s / 0.2, 1.0), 1.4) + 0.16 * smoothstep(0.18, 0.45, s) + 0.12 * smoothstep(0.45, 0.65, s) + 0.17 * smoothstep(0.62, 1.0, s);
-      // ropes: every pass lands inside one of a few bundles, so fibres pack into strands with gaps between
       float pass = rot / 6.2832;
-      // each pass lands right next to the last (smooth drift), so passes merge into ribbons like the cover,
-      // with only a fine fibre texture from the tiny fast wobble
-      float bid = aBeam * 31.0;
-      float bundle = 0.07 * sin(pass * 0.045 + aBeam * 1.3) + 0.04 * sin(pass * 0.13 + aBeam * 2.1);
-      float fibre = 0.004 * sin(pass * 1.7 + aBeam * 5.0);
+      float bundle = 0.07 * sin(pass * 0.045 + fb * 1.3) + 0.04 * sin(pass * 0.13 + fb * 2.1);
+      float fibre = 0.004 * sin(pass * 1.7 + fb * 5.0);
       float bell = 1.0 - smoothstep(0.14, 0.22, s);
       R *= 1.0 + (bundle + fibre) * (1.0 - 0.8 * bell);
-      R *= 1.0 - bell * 0.55 * hash(floor(pass) * 1.7 + aBeam); // the bell is solid, not a shell
-      R *= 1.0 - 0.38 * smoothstep(0.12, 0.25, s) * (1.0 - smoothstep(0.42, 0.55, s)) * (0.5 + 0.5 * sin(rot * 0.0043 + aBeam * 2.3));
-      float x2 = 0.02 * sin(pass * 0.031 + aBeam * 2.0);
+      R *= 1.0 - bell * 0.55 * hash(floor(pass) * 1.7 + fb);
+      R *= 1.0 - 0.38 * smoothstep(0.12, 0.25, s) * (1.0 - smoothstep(0.42, 0.55, s)) * (0.5 + 0.5 * sin(rot * 0.0043 + fb * 2.3));
+      // the music moves the whole thing right now, every frame:
+      // kick bounce (lopsided: one side gives more, with a smaller second lobe), bass breathing in the bell and body,
+      // a hat shimmer running round the blue loops
+      float th = rot;
+      R *= 1.0 + uBounce * (0.5 + 0.5 * s) * (0.3 + 0.7 * (0.5 + 0.5 * cos(th - uBdir)) + 0.3 * cos(2.0 * th - uBdir * 1.7));
+      R *= 1.0 + 0.07 * uBreath * (1.0 - smoothstep(0.3, 0.6, s));
+      R *= 1.0 + 0.018 * uShimmer * smoothstep(0.55, 1.0, s) * sin(7.0 * th - uTime * 18.0 + s * 20.0);
+      float x2 = 0.02 * sin(pass * 0.031 + fb * 2.0);
       float blue = smoothstep(0.55, 1.0, s);
-      float roll = blue * (0.12 + 0.25 * sin(s * 37.0 + aBeam * 1.3)) + 0.03 * sin(s * 11.0);
-      float yaw = blue * 0.28 * sin(s * 23.0 + 1.3 + aBeam);
+      float roll = blue * (0.12 + 0.25 * sin(s * 37.0 + fb * 1.3)) + 0.03 * sin(s * 11.0);
+      float yaw = blue * 0.28 * sin(s * 23.0 + 1.3 + fb);
       vec3 q = vec3(0.0, cos(rot) * R, sin(rot) * R);
-      p = vec3(x + x2, 0.0, 0.0) + rotY(yaw) * rotZ(roll) * q;
+      p = vec3(x + x2, 0.0, 0.0) + rotY(yaw) * rotZ(roll + uTwist * 0.45 * s * s) * q; // snare sway tilts the rings, more toward the mouth
       col = ramp(s);
-      // power at the moment this light was laid down. a kick restarted this beam at the spark with a boost,
-      // so the wave you see rolling out is literally that beam's fresh pass
-      I = (0.45 + 0.5 * loud) * (1.0 + 1.6 * boost);
+      I = (0.45 + 0.5 * mix(loud, uNow, 0.6)) * (1.0 + 0.5 * boost); // mostly the loudness of right now
       I *= 1.0 + 0.9 * mid * g(s - cent, 0.14);
       I *= 1.0 + 0.8 * bell;
       I *= 1.0 + 0.55 * g(s - 0.32, 0.1) + 0.5 * g(s - 0.48, 0.06) + 0.35 * smoothstep(0.6, 0.9, s);
-      float gl = hash(floor(aI * uN) + aBeam * 917.0 + floor(uTime * 24.0));
-      I *= 1.0 + blue * high * (step(0.985, gl) * 6.0 + (gl - 0.5) * 0.5);
-      float bl = fbm(vec3(cos(rot) * 1.3, sin(rot) * 1.3, rot * 0.0025 + aBeam * 7.0));
+      I *= 1.0 + 0.4 * blue * high; // hats lift the blue loops
+      float bl = fbm(vec3(cos(rot) * 1.3, sin(rot) * 1.3, rot * 0.0025 + fb * 7.0));
       I *= (0.55 + 0.45 * smoothstep(0.18, 0.5, bl)) * 1.2;
       loose = 0.015 + 0.05 * blue;
-      vSize = 1.0 + 0.7 * blue; // outer rings are long, so their spot spreads wider to stay continuous
+      wide = 1.0 + 0.5 * blue;
     } else {
       // the curl: a teardrop loop that leaves the beam's tip, sweeps down-left and folds back
-      float k = float(b - NB);
-      s = 0.66;
+      float k = fb - float(NB);
       float th = rot * 0.5;
       float cb = hash(floor(rot / 6.2832 / 9.0) + k * 13.0) - 0.5;
-      float L = (0.32 + 0.05 * k + cb * 0.05) * (1.0 + 0.15 * high), W = 0.17 + 0.035 * k + cb * 0.035;
+      float L = (0.32 + 0.05 * k + cb * 0.05) * (1.0 + 0.15 * uShimmer + 0.6 * uBounce + 0.12 * mid), W = (0.17 + 0.035 * k + cb * 0.035) * (1.0 + 0.4 * uTwist);
       float a = -L * (1.0 - cos(th)) * 0.5, bb = W * sin(th) * (0.35 + 0.65 * (1.0 - cos(th)) * 0.5);
       float phi = 0.42 + cb * 0.12;
       vec2 sc = vec2(a * cos(phi) - bb * sin(phi), a * sin(phi) + bb * cos(phi));
       vec3 right = vec3(0.877, 0.0, -0.479), fwd = vec3(-0.479, 0.0, -0.877);
       p = vec3(0.66, 0.0, 0.0) + right * sc.x + vec3(0.0, sc.y, 0.0) + fwd * (0.07 * sin(th) + cb * 0.05);
-      col = mix(ramp(0.6), ramp(0.75), k); // follows the film stock
-      I = (0.4 + 0.7 * loud + 1.4 * high) * 0.5;
+      col = mix(ramp(0.6), ramp(0.75), k);
+      I = (0.4 + 0.7 * loud + 0.8 * high) * 0.5;
       loose = 0.05;
-      vSize = 1.0;
     }
-    // smoke drifts the paths a little
     vec3 t1 = vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05);
     vec3 sp = p * 1.6 + t1;
-    p += (vec3(fbm(sp), fbm(sp + vec3(5.2, 1.3, 2.1)), fbm(sp + vec3(1.7, 9.2, 3.3))) - 0.44) * loose * (1.0 + 0.8 * bass);
+    p += (vec3(fbm(sp), fbm(sp + vec3(5.2, 1.3, 2.1)), fbm(sp + vec3(1.7, 9.2, 3.3))) - 0.44) * loose * (1.0 + 0.8 * bass) * uSmoke * 1.4;
     float dens = fbm(p * 2.4 + t1 * 1.3);
-    // your hand through the smoke: light swirls away and thins, then drifts back
     vec3 disp = vec3(0.0); float hs = 0.0;
     for (int i = 0; i < 8; i++){
       vec3 dv = p - uWake[i].xyz; float h = exp(-dot(dv, dv) * 14.0) * uWake[i].w;
@@ -254,41 +250,61 @@ const laserVert = /* glsl */`
       disp += (dn * 0.07 + cross(dn, uView) * 0.1) * h; hs += h;
     }
     p += disp;
-    if (uLayer < 0.5) I *= (0.7 + 0.7 * dens) * max(0.15, 1.0 - 0.75 * hs) * (1.0 + 0.5 * kick);
-    else I *= dens * 0.5 * (1.0 + 1.3 * hs) * (uHaze + 2.2 * kick + 0.8 * snare);
-    vCol = col * I * uK * uPower;
-    vec4 mv = viewMatrix * vec4(p, 1.0);
-    gl_PointSize = uPx * (uLayer < 0.5 ? 20.0 * vSize : 70.0) * 3.0 / -mv.z;
-    gl_Position = projectionMatrix * mv;
+    I *= (1.0 + (dens - 0.45) * 1.2 * uSmoke) * max(0.15, 1.0 - 0.75 * hs);
+    return p;
+  }
+  void main(){
+    int b = int(aBeam + 0.5);
+    float j = fract(uTime * 7.31); // one shared offset per frame so segments tile the path exactly
+    float u0 = (uSub + (aI * uN + j) / uN) / uSubN, u1 = u0 + 1.0 / (uN * uSubN);
+    vec3 c0, c1; float I0, I1, w0, w1;
+    vec3 p0 = beamAt(u0, b, c0, I0, w0), p1 = beamAt(u1, b, c1, I1, w1);
+    vec3 pm = aEnd < 0.5 ? p0 : p1;
+    vec3 dir = p1 - p0; float L = length(dir);
+    vec3 tang = L > 1e-6 ? dir / L : vec3(1.0, 0.0, 0.0);
+    vec3 side = normalize(cross(tang, cameraPosition - pm) + vec3(1e-6));
+    float w = 0.0065 * w0;
+    // stretch a little past both ends so neighbours overlap instead of leaving seams
+    vec3 pos = pm + tang * (aEnd < 0.5 ? -w : w) + side * aSide * w;
+    vSide = aSide;
+    // the segment's share of light, spread over its length (dwell time)
+    float dwell = 0.012 / max(L + 2.0 * w, 0.004);
+    vCol = (aEnd < 0.5 ? c0 * I0 : c1 * I1) * dwell * uK * uPower;
+    gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.0);
   }
 `;
 const laserFrag = /* glsl */`
-  uniform float uLayer;
-  varying vec3 vCol;
-  void main(){
-    vec2 c = gl_PointCoord - 0.5; float r2 = dot(c, c) * 4.0;
-    float I = uLayer < 0.5 ? exp(-r2 * 7.0) : exp(-r2 * 3.0) * (1.0 - r2);
-    gl_FragColor = vec4(vCol * max(I, 0.0), 1.0);
-  }
+  varying vec3 vCol; varying float vSide;
+  void main(){ gl_FragColor = vec4(vCol * exp(-vSide * vSide * 3.0), 1.0); }
 `;
 const wake = Array.from({ length: 8 }, () => new THREE.Vector4(9, 9, 9, 0));
 U.uWake = { value: wake }; U.uView = { value: new THREE.Vector3(0, 0, -1) };
-function buildLaser(n, layer){
-  const N = NBT * n;
-  const aBeam = new Float32Array(N), aI = new Float32Array(N), aRnd = new Float32Array(N * 2);
-  let v = 0;
-  for (let b = 0; b < NBT; b++) for (let i = 0; i < n; i++){ aBeam[v] = b; aI[v] = i / n; aRnd[v * 2] = Math.random(); aRnd[v * 2 + 1] = Math.random(); v++; }
+U.uSub = { value: 0 }; U.uSubN = { value: 1 };
+for (const k of ['uBounce', 'uBdir', 'uTwist', 'uBreath', 'uShimmer']) U[k] = { value: 0 };
+U.uNow = { value: 0.3 }; U.uSmoke = { value: 0.7 };
+function buildLaser(n){
+  const N = NBT * n * 4;
+  const aBeam = new Float32Array(N), aI = new Float32Array(N), aEnd = new Float32Array(N), aSide = new Float32Array(N);
+  const idx = new Uint32Array(NBT * n * 6);
+  let v = 0, ii = 0;
+  for (let b = 0; b < NBT; b++) for (let i = 0; i < n; i++){
+    for (const [e, sd] of [[0, -1], [0, 1], [1, -1], [1, 1]]){ aBeam[v] = b; aI[v] = i / n; aEnd[v] = e; aSide[v] = sd; v++; }
+    const a = v - 4; idx.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], ii); ii += 6;
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
   geo.setAttribute('aBeam', new THREE.BufferAttribute(aBeam, 1));
   geo.setAttribute('aI', new THREE.BufferAttribute(aI, 1));
-  geo.setAttribute('aRnd', new THREE.BufferAttribute(aRnd, 2));
+  geo.setAttribute('aEnd', new THREE.BufferAttribute(aEnd, 1));
+  geo.setAttribute('aSide', new THREE.BufferAttribute(aSide, 1));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3);
-  const m = new THREE.ShaderMaterial({ uniforms: { ...U, uLayer: { value: layer }, uN: { value: n } }, vertexShader: laserVert, fragmentShader: laserFrag, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true });
-  return new THREE.Points(geo, m);
+  const m = new THREE.ShaderMaterial({ uniforms: { ...U, uN: { value: n } }, vertexShader: laserVert, fragmentShader: laserFrag, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide });
+  return new THREE.Mesh(geo, m);
 }
-const laser = buildLaser(SAMPLES, 0), haze = buildLaser(HAZE_SAMPLES, 1);
-scene.add(laser, haze);
+const laser = buildLaser(SAMPLES);
+const lightScene = new THREE.Scene();
+lightScene.add(laser);
 
 
 // ---------- the beam down the axis ----------
@@ -316,7 +332,7 @@ const beamFrag = /* glsl */`
     c = mix(c, vec3(1.0, 0.96, 0.86), 0.8 * exp(-pow((u - 0.5) / 0.2, 2.0)));
     float fade = smoothstep(0.0, 0.015, u) * (1.0 - smoothstep(0.86, 1.0, u));
     float prof = 0.3 + 0.7 * exp(-pow((u - 0.45) / 0.3, 2.0));
-    float I = (core * 2.4 + glow * 0.8) * prof * fade * (0.55 + 0.6 * uLoud + 1.4 * uKick) * uPower;
+    float I = (core * 2.4 + glow * 0.8) * prof * fade * (0.6 + 0.6 * uLoud + 0.25 * uKick) * uPower;
     gl_FragColor = vec4(c * I * uGain, 1.0);
   }
 `;
@@ -336,8 +352,8 @@ const beamFrag = /* glsl */`
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1.06, 0, 0]), 3));
   const m = new THREE.ShaderMaterial({
     uniforms: U,
-    vertexShader: `uniform float uKick, uPx; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = uPx * 30.0 * (3.0 + uKick * 1.5) / -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `${glslCommon} void main(){ float d = length(gl_PointCoord - 0.5); float I = exp(-d * d * 40.0) * 2.0 + exp(-d * d * 10.0) * 0.2; gl_FragColor = vec4(ramp(0.0) * I * 0.45 * (0.7 + uLoud + uKick * 1.5) * uPower * uGain, 1.0); }`,
+    vertexShader: `uniform float uKick, uPx; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = uPx * 30.0 * (3.0 + uKick * 0.3) / -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `${glslCommon} void main(){ float d = length(gl_PointCoord - 0.5); float I = exp(-d * d * 40.0) * 2.0 + exp(-d * d * 10.0) * 0.2; gl_FragColor = vec4(ramp(0.0) * I * 0.45 * (0.7 + uLoud + uKick * 0.4) * uPower * uGain, 1.0); }`,
     blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true,
   });
   scene.add(new THREE.Points(geo, m));
@@ -389,13 +405,13 @@ const film = new ShaderPass({
 composer.addPass(film);
 composer.addPass(new OutputPass());
 const grain = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 0.03 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 0.006 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float uTime, uGrain; varying vec2 vUv;
     void main(){
       vec2 c = vUv - 0.5; float d = dot(c, c);
-      vec2 off = c * d * 0.015;
+      vec2 off = c * d * 0.005;
       vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
       float n = fract(sin(dot(vUv * 913.0 + fract(uTime) * 71.0, vec2(12.9898, 78.233))) * 43758.5453);
       float lum = dot(col, vec3(0.33));
@@ -436,29 +452,51 @@ function updateHover(dt){
   U.uHoverAmt.value += (want - U.uHoverAmt.value) * 0.08;
 }
 
-// ---------- darkroom controls ----------
+// ---------- darkroom ----------
+// film stocks as a second tracklist, and three dials you scrub by dragging the number sideways
 const NAMES = Object.keys(STOCKS).concat('yours');
-const css = cols => `linear-gradient(90deg, ${cols.filter((_, i) => i % 2 === 0).map(c => `rgb(${c.map(v => Math.round(Math.pow(Math.min(1, v), 1 / 2.2) * 255)).join(',')})`).join(',')})`;
+const toRGB = c => `rgb(${c.map(v => Math.round(Math.pow(Math.min(1, v), 1 / 2.2) * 255)).join(',')})`;
+const strip = cols => `linear-gradient(90deg, ${cols.map(toRGB).join(',')})`;
 const picks = [...document.querySelectorAll('#custom input')];
 function setStock(name, quiet){
   stock = name;
   applyStock(name === 'yours' ? customStock(...picks.map(p => p.value)) : STOCKS[name]);
-  document.querySelectorAll('#swatches button').forEach(b => b.classList.toggle('on', b.dataset.s === name));
+  document.querySelectorAll('#stocks button').forEach(b => b.classList.toggle('on', b.dataset.s === name));
   $('custom').hidden = name !== 'yours';
   try { localStorage.setItem('etch.stock', name); } catch (e) {}
   if (!quiet) toast(name === 'yours' ? 'your colours: apex, body, mouth' : name);
 }
 NAMES.forEach(n => {
-  const b = document.createElement('button'); b.dataset.s = n; b.title = n; b.setAttribute('aria-label', n);
-  b.style.background = n === 'yours' ? 'conic-gradient(#f33,#fc3,#3c6,#39f,#c3f,#f33)' : css(STOCKS[n]);
-  b.onclick = () => setStock(n); $('swatches').appendChild(b);
+  const li = document.createElement('li'), b = document.createElement('button');
+  b.dataset.s = n;
+  const sw = n === 'yours' ? 'linear-gradient(90deg,#f33,#fc3,#3c6,#39f,#c3f)' : strip(STOCKS[n]);
+  b.innerHTML = `${n}<i style="background:${sw}"></i>`;
+  b.onclick = () => setStock(n); li.appendChild(b); $('stocks').appendChild(li);
 });
 picks.forEach(p => p.oninput = () => setStock('yours', true));
-$('hue').oninput = e => { U.uHue.value = e.target.value * Math.PI / 180; };
-$('hue').ondblclick = e => { e.target.value = 0; U.uHue.value = 0; };
-$('react').oninput = e => { REACT = e.target.value / 100; $('reactv').textContent = e.target.value + '%'; };
+try { const saved = localStorage.getItem('etch.stock'); setStock(saved && NAMES.includes(saved) ? saved : 'laserium', true); } catch (e) { setStock('laserium', true); }
+
+let SHUTTER = 1.7;
+const DIALS = {
+  shutter: { min: 0.3, max: 6, v: SHUTTER, fmt: v => v.toFixed(1) + 's', set: v => { SHUTTER = v; } },
+  smoke:   { min: 0, max: 2, v: 0.7, fmt: v => Math.round(v * 100) + '%', set: v => { U.uSmoke.value = v; } },
+  react:   { min: 0, max: 2, v: 1, fmt: v => Math.round(v * 100) + '%', set: v => { REACT = v; } },
+};
+document.querySelectorAll('.dial').forEach(el => {
+  const d = DIALS[el.dataset.k], out = el.querySelector('b'), bar = el.querySelector('u');
+  const show = () => { out.textContent = d.fmt(d.v); bar.style.transform = `scaleX(${(d.v - d.min) / (d.max - d.min)})`; };
+  const put = v => { d.v = Math.min(d.max, Math.max(d.min, v)); d.set(d.v); show(); };
+  let x0 = null, v0 = 0;
+  el.addEventListener('pointerdown', e => { x0 = e.clientX; v0 = d.v; el.setPointerCapture(e.pointerId); el.classList.add('drag'); });
+  el.addEventListener('pointermove', e => { if (x0 !== null) put(v0 + (e.clientX - x0) / 160 * (d.max - d.min)); });
+  const up = () => { x0 = null; el.classList.remove('drag'); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  el.addEventListener('wheel', e => { e.preventDefault(); put(d.v - Math.sign(e.deltaY) * (d.max - d.min) / 40); }, { passive: false });
+  el.addEventListener('dblclick', () => put({ shutter: 1.7, smoke: 0.7, react: 1 }[el.dataset.k]));
+  el.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowUp') put(d.v + (d.max - d.min) / 40); if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') put(d.v - (d.max - d.min) / 40); });
+  put(d.v);
+});
 $('fs').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
-try { const saved = localStorage.getItem('etch.stock'); if (saved && NAMES.includes(saved)) setStock(saved, true); else setStock('laserium', true); } catch (e) { setStock('laserium', true); }
 // click the light to change stock, double-click to go back to the cover view
 let downAt = null, clickTimer = 0;
 canvas.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY, t: performance.now() }; });
@@ -485,7 +523,7 @@ let ac, an, out, freq, audioEl, cur = -1, demo = null, mic = null, pendingPos = 
 
 function initAudio(){
   ac = new (window.AudioContext || window.webkitAudioContext)();
-  an = ac.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.5;
+  an = ac.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.15;
   out = ac.createGain(); an.connect(out); out.connect(ac.destination);
   if (MUTED) out.gain.value = 0;
   freq = new Uint8Array(an.frequencyBinCount);
@@ -600,7 +638,7 @@ addEventListener('drop', e => {
 
 // ---------- analysis: whole-song features ----------
 function feature(atk, rel){ return { raw: 0, prev: 0, floor: 0.2, peak: 0.6, v: 0, atk, rel, flux: 0 }; }
-const F = { bass: feature(0.6, 0.14), mid: feature(0.4, 0.1), high: feature(0.55, 0.18), loud: feature(0.3, 0.06), snr: feature(0.6, 0.2) };
+const F = { bass: feature(0.85, 0.16), mid: feature(0.6, 0.12), high: feature(0.8, 0.22), loud: feature(0.6, 0.1), snr: feature(0.85, 0.25) };
 let lastKick = 0, lastSnare = 0, kickEnv = 0, snareEnv = 0, playing = false, centroid = 0.4, kicks = 0;
 function avgHz(lo, hi){
   const hz = ac.sampleRate / an.fftSize; const a = Math.max(1, Math.floor(lo / hz)), b = Math.max(a + 1, Math.ceil(hi / hz));
@@ -617,7 +655,7 @@ function level(f, raw){
 }
 // the scanner: each beam walks apex -> mouth on its own, offset so the cone stays covered
 const beams = Array.from({ length: NBT }, (_, b) => ({ s: b / NB, boost: 0 }));
-let rot = 0;
+let rot = 0, bounceX = 0, bounceV = 0, bounceDir = 0, twistX = 0, twistV = 0;
 function writeRow(r, rt, loud, kick, snare, high, mid, bass, cent){
   const o = r * HW * 4;
   hdata[o] = rt; hdata[o + 1] = loud; hdata[o + 2] = kick; hdata[o + 3] = snare;
@@ -676,11 +714,25 @@ function readAudio(dt){
   for (let b = 0; b < NBT; b++){ beams[b].s += dt * walk * (0.9 + b * 0.04) * (1 + 4 * beams[b].boost); beams[b].boost *= Math.exp(-dt * 1.8); }
   // react: how hard the music drives the light (0 = a still photo, 2 = everything doubled)
   const R = REACT, L = Math.max(0, Math.min(1.6, 0.3 + (U.uLoud.value - 0.3) * R));
+  // springs, stepped every frame and sent straight to the shader, so the whole sculpture moves with the hit, no lag.
+  // kick = lopsided bounce, snare = sway (rings tilt), each hit from a new direction
+  if (kickHit){ bounceV += 3.2 * REACT; bounceDir = bounceDir * 0.4 + Math.random() * Math.PI * 2 * 0.6; }
+  if (snareHit){ twistV += (Math.random() < 0.5 ? -1 : 1) * 2.2 * REACT; }
+  const sub = 4, h = dt / sub; // a few substeps keep the springs smooth at any frame rate
+  for (let i = 0; i < sub; i++){
+    bounceV += (-((2 * Math.PI * 2.6) ** 2) * bounceX - 2 * 4.0 * bounceV) * h; bounceX += bounceV * h;
+    twistV += (-((2 * Math.PI * 1.7) ** 2) * twistX - 2 * 2.6 * twistV) * h; twistX += twistV * h;
+  }
+  bounceX = Math.max(-0.3, Math.min(0.4, bounceX)); twistX = Math.max(-0.5, Math.min(0.5, twistX));
+  U.uBounce.value = bounceX; U.uBdir.value = bounceDir; U.uTwist.value = twistX;
+  U.uBreath.value += (U.uBass.value * REACT - U.uBreath.value) * Math.min(1, dt * 14);
+  U.uShimmer.value += (U.uHigh.value * REACT - U.uShimmer.value) * Math.min(1, dt * 20);
+  U.uNow.value += (Math.max(0.15, 0.3 + (U.uLoud.value - 0.3) * REACT) - U.uNow.value) * Math.min(1, dt * 18);
   writeRow((head = (head + 1) % HN), rot, L, kickEnv * R, snareEnv * R, U.uHigh.value * R, U.uMid.value * R, U.uBass.value * R, U.uCent.value);
   U.uHead.value = head; hTex.needsUpdate = true;
   // fog: bass thickens the haze, snares puff it
   U.uHaze.value = 0.25 + 0.6 * U.uBass.value + 0.8 * snareEnv;
-  bloom.strength = 0.16 + 0.18 * U.uBass.value + 0.3 * snareEnv;
+  bloom.strength = 0.14 + 0.12 * U.uBass.value;
 
   hist.copyWithin(4, 0, (HIST - 1) * 4);
   hist[0] = U.uLoud.value * 255; hist[1] = U.uBass.value * 255; hist[2] = U.uHigh.value * 255;
@@ -701,7 +753,7 @@ let mode = 'live', expStart = performance.now(), dragging = false;
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 function shutter(){
   if (mode === 'exposure') return 60;
-  return 1.7 - 0.5 * U.uLoud.value;
+  return SHUTTER * (1 - 0.3 * U.uLoud.value);
 }
 function setMode(m){
   mode = m;
@@ -772,14 +824,17 @@ function frame(now){
   const tauH = mode === 'exposure' ? 30 : shutter();
   U.uTau.value += (tauH - U.uTau.value) * (1 - Math.exp(-dt * 2));
   U.uWin.value = Math.min(HN / U.uFps.value * 0.98, mode === 'exposure' ? 33 : U.uTau.value * 1.6);
-  const keep = Math.exp(-dt / (mode === 'exposure' ? 0.45 : 0.16));
+  const keep = Math.exp(-dt / 0.08);
   decayMat.uniforms.uA.value = 1 - keep;
-  U.uK.value = 0.18 * (1 - keep) * (10000 / SAMPLES) * Math.pow(U.uTau.value / 1.7, 0.08);
+  U.uK.value = 0.18 * (1 - keep) * Math.pow(U.uTau.value / 1.7, 0.08) / (mode === 'exposure' ? 5 : 1);
   U.uGain.value = (1 - keep);
   renderer.autoClear = false;
   renderer.setRenderTarget(acc);
   renderer.render(decayScene, ortho);
   renderer.render(scene, camera);
+  const K = mode === 'exposure' ? 5 : 1;
+  U.uSubN.value = K;
+  for (let k = 0; k < K; k++){ U.uSub.value = k; renderer.render(lightScene, camera); }
   renderer.setRenderTarget(null);
   renderer.autoClear = true;
 
@@ -801,4 +856,4 @@ function start(i = 0){
   playTrack(i);
 }
 $('intro').onclick = () => start(0);
-window.__exposure = { hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, haze, composer, renderer, wake };
+window.__exposure = { hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, composer, renderer, wake };

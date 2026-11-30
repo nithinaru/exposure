@@ -57,28 +57,27 @@ body.clean .chrome:hover{opacity:1}
 
 .side{grid-column:1/-1;align-self:end;display:grid;grid-template-columns:1fr auto;gap:20px 40px;align-items:end}
 .transport{grid-column:1/-1}
-/* darkroom: film stocks + sliders */
-.stock{display:flex;flex-direction:column;gap:9px;align-items:flex-end;font-size:12px;color:var(--dim)}
-#swatches{display:flex;gap:9px}
-#swatches button{width:17px;height:17px;border-radius:50%;outline:1px solid transparent;outline-offset:3px;transition:outline-color .2s,transform .2s}
-#swatches button:hover{transform:scale(1.12)}
-#swatches button.on{outline-color:var(--ink)}
-#custom{display:flex;gap:8px;align-items:center}
+/* darkroom: film stocks as a second tracklist, scrubbable dials */
+.stock{display:flex;flex-direction:column;gap:12px;align-items:flex-end;text-align:right}
+.stock h4{font:400 11px var(--serif);letter-spacing:.14em;color:var(--faint);text-transform:lowercase}
+#stocks{list-style:none;display:flex;flex-direction:column;gap:3px;font-size:15px;align-items:flex-end}
+#stocks button{color:var(--dim);display:flex;gap:12px;align-items:center;transition:color .2s}
+#stocks button:hover,#stocks button.on{color:var(--ink)}
+#stocks i{display:block;width:26px;height:3px;border-radius:2px;opacity:.55;transition:opacity .2s,width .3s}
+#stocks button.on i,#stocks button:hover i{opacity:1}
+#stocks button.on i{width:40px}
+#custom{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--dim)}
 #custom[hidden]{display:none}
-#custom input{-webkit-appearance:none;appearance:none;width:17px;height:17px;border:0;border-radius:50%;padding:0;background:none;cursor:pointer}
+#custom input{-webkit-appearance:none;appearance:none;width:15px;height:15px;border:0;border-radius:50%;padding:0;background:none;cursor:pointer}
 #custom input::-webkit-color-swatch-wrapper{padding:0}
 #custom input::-webkit-color-swatch{border:0;border-radius:50%}
 #custom input::-moz-color-swatch{border:0;border-radius:50%}
-.slider{display:flex;gap:12px;align-items:center}
-.slider span{width:58px;text-align:right}
-.slider output{width:34px;font-variant-numeric:tabular-nums;color:var(--faint)}
-input[type=range]{-webkit-appearance:none;appearance:none;width:132px;height:16px;background:transparent;cursor:pointer}
-input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--faint)}
-input[type=range]::-moz-range-track{height:1px;background:var(--faint)}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--ink);margin-top:-4px}
-input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:50%;background:var(--ink)}
-#hue::-webkit-slider-runnable-track{background:linear-gradient(90deg,rgba(255,60,60,.5),rgba(255,210,60,.5),rgba(60,220,120,.5),rgba(60,140,255,.5),rgba(200,80,255,.5),rgba(255,60,60,.5))}
-#hue::-moz-range-track{background:linear-gradient(90deg,rgba(255,60,60,.5),rgba(255,210,60,.5),rgba(60,220,120,.5),rgba(60,140,255,.5),rgba(200,80,255,.5),rgba(255,60,60,.5))}
+.dials{display:flex;gap:22px;font-size:13px;color:var(--dim)}
+.dial{position:relative;cursor:ew-resize;touch-action:none;padding-bottom:6px;outline:none}
+.dial b{font:400 15px var(--display);color:var(--ink);margin-left:6px;font-variant-numeric:tabular-nums}
+.dial u{position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--ink);transform-origin:left;opacity:.5;text-decoration:none}
+.dial::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--faint)}
+.dial:hover u,.dial.drag u,.dial:focus-visible u{opacity:1}
 #fs{color:var(--dim);display:grid;place-items:center;width:18px;height:18px}
 #fs:hover{color:var(--ink)}
 #fs .ico{width:16px;height:16px}
@@ -130,8 +129,9 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   .tracks{font-size:14px}
   #credit{top:max(84px,calc(env(safe-area-inset-top) + 80px));right:18px;max-width:190px;font-size:11px}
   .side{grid-template-columns:1fr}
-  .stock{align-items:flex-start}
-  .slider span{width:auto;text-align:left}
+  .stock{align-items:flex-start;text-align:left}
+  #stocks{align-items:flex-start;flex-direction:row;flex-wrap:wrap;gap:4px 14px}
+  .dials{gap:16px}
   #credit b{font-size:15px}
   .keys{display:none}
   .chrome{padding:max(18px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom)) 18px}
@@ -158,10 +158,14 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   <div class="side">
     <ol class="tracks" id="tracks"></ol>
     <aside class="stock" aria-label="film stock">
-      <div id="swatches"></div>
-      <div id="custom" hidden><span>apex</span><input type="color" value="#ff2a10" aria-label="apex colour"><span>body</span><input type="color" value="#ffb020" aria-label="body colour"><span>mouth</span><input type="color" value="#2050ff" aria-label="mouth colour"></div>
-      <label class="slider"><span>hue</span><input type="range" id="hue" min="-180" max="180" value="0" title="double-click to reset"><output></output></label>
-      <label class="slider"><span>react</span><input type="range" id="react" min="0" max="200" value="100"><output id="reactv">100%</output></label>
+      <h4>film stock</h4>
+      <ol id="stocks"></ol>
+      <div id="custom" hidden>apex<input type="color" value="#ff2a10" aria-label="apex colour">body<input type="color" value="#ffb020" aria-label="body colour">mouth<input type="color" value="#2050ff" aria-label="mouth colour"></div>
+      <div class="dials">
+        <span class="dial" data-k="shutter" tabindex="0" title="how long light lingers. drag sideways, double-click to reset">shutter<b></b><u></u></span>
+        <span class="dial" data-k="smoke" tabindex="0" title="how much the haze bends and scatters the beams">smoke<b></b><u></u></span>
+        <span class="dial" data-k="react" tabindex="0" title="how hard the music moves the light">react<b></b><u></u></span>
+      </div>
     </aside>
     <div class="transport">
       <button id="play" aria-label="play"></button>
