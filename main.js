@@ -1024,10 +1024,21 @@ function stripPlayhead(){
   const pos = live ? audioEl.currentTime / FRAME_SEC : (U.uTime.value / FRAME_SEC) % n;
   const fw = filmStrip.children[0].offsetWidth + 2;
   // keep the frame being exposed near the left third, the strip slides underneath
-  const x = Math.max(0, pos * fw - $('film').clientWidth * 0.33);
-  filmStrip.style.transform = `translateX(${-x}px)`;
-  $('gate').style.left = `${pos * fw - x}px`;
+  const follow = Math.max(0, pos * fw - $('film').clientWidth * 0.33);
+  const maxX = Math.max(0, n * fw - $('film').clientWidth);
+  // if you've been browsing with the trackpad, stay put for a moment, then glide back to the live frame
+  if (performance.now() - browseAt > 2600) browseX += (follow - browseX) * 0.08;
+  browseX = Math.min(maxX, Math.max(0, browseX));
+  filmStrip.style.transform = `translateX(${-browseX}px)`;
+  $('gate').style.left = `${pos * fw - browseX}px`;
 }
+let browseX = 0, browseAt = -1e9;
+// two-finger swipe (sideways or up/down) slides through the frames
+$('film').addEventListener('wheel', e => {
+  e.preventDefault();
+  browseX += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  browseAt = performance.now();
+}, { passive: false });
 $('edge').textContent = 'ETCH 1973  ▸  LASERIUM STOCK  ▸  OUT OF MY MIND  ▸  ' + new Date().getFullYear() + '  ▸  ';
 
 // ---------- loop ----------

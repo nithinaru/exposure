@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke-width="4.2">
-  <ellipse cx="13" cy="32" rx="4" ry="9" stroke="#ff2a10"/>
-  <ellipse cx="25" cy="32" rx="6" ry="15" stroke="#ffcc1a"/>
-  <ellipse cx="38" cy="32" rx="7.5" ry="21" stroke="#2fd84a"/>
-  <ellipse cx="51" cy="32" rx="9" ry="27" stroke="#1a8cff"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke-width="2.6"><circle cx="8" cy="32" r="2" fill="#ff2a10" stroke="none"/><ellipse cx="16" cy="32" rx="3" ry="7" stroke="#ff2a10"/><ellipse cx="24" cy="32" rx="5" ry="12" stroke="#ff8a10"/><ellipse cx="32" cy="32" rx="6" ry="16" stroke="#ffd21a"/><ellipse cx="40" cy="32" rx="7" ry="19" stroke="#34d84a"/><ellipse cx="48" cy="32" rx="8" ry="22" stroke="#1aa8ff"/><path d="M9 32h38" stroke="#fff6e8" stroke-width="2"/></svg>
