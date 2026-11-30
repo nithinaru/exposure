@@ -83,7 +83,7 @@ const STOCKS = {
 };
 U.uPal = { value: Array.from({ length: 9 }, () => new THREE.Vector3()) };
 U.uHue = { value: 0 };
-let stock = 'laserium', REACT = 1;
+let stock = 'laserium', REACT = 0.64;
 const lin = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }; // three converts hex to linear
 function customStock(a, b, c){
   const A = lin(a), B = lin(b), Cc = lin(c), T = [0, .07, .21, .3, .38, .46, .55, .66, .89];
@@ -562,7 +562,8 @@ let SHUTTER = 0.8;
 const DIALS = {
   shutter: { min: 0.3, max: 6, v: SHUTTER, fmt: v => v.toFixed(1) + 's', set: v => { SHUTTER = v; } },
   smoke:   { min: 0, max: 2, v: 0.7, fmt: v => Math.round(v * 100) + '%', set: v => { U.uSmoke.value = v; } },
-  react:   { min: 0, max: 2, v: 1, fmt: v => Math.round(v * 100) + '%', set: v => { REACT = v; } },
+  // 100% on the dial = the old 64%: calmer by default, 200% still goes big
+  react:   { min: 0, max: 2, v: 1, fmt: v => Math.round(v * 100) + '%', set: v => { REACT = v * 0.64; } },
 };
 document.querySelectorAll('.dial').forEach(el => {
   const d = DIALS[el.dataset.k], out = el.querySelector('b'), bar = el.querySelector('u');
