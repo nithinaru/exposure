@@ -631,10 +631,6 @@ async function playTrack(i){
   const t = TRACKS[i];
   const wasPos = (cur >= 0 && TRACKS[cur].src && !audioEl.paused) ? audioEl.currentTime : 0;
   stopDemo(); stopMic(); out.gain.value = MUTED ? 0 : 1; cur = i; renderTracks();
-// songs that aren't on the server (the mp3s are kept out of the repo) quietly drop off the list
-TRACKS.filter(t => t.src && !t.src.startsWith('blob:')).forEach(t => {
-  fetch(t.src, { method: 'HEAD' }).then(r => { if (!r.ok) throw 0; }).catch(() => { const i = TRACKS.indexOf(t); if (i >= 0 && i !== cur){ TRACKS.splice(i, 1); if (cur > i) cur--; renderTracks(); } });
-});
   if (ac.state !== 'running') ac.resume();
   if (t.demo){ audioEl.pause(); startDemo(); setPlayLabel(true); return; }
   if (t.mic){
@@ -722,6 +718,10 @@ function addFile(f){
 }
 $('file').onchange = e => { addFile(e.target.files[0]); e.target.value = ''; };
 renderTracks();
+// songs that aren't on the server (the mp3s are kept out of the repo) quietly drop off the list
+TRACKS.filter(t => t.src && !t.src.startsWith('blob:')).forEach(t => {
+  fetch(t.src, { method: 'HEAD' }).then(r => { if (!r.ok) throw 0; }).catch(() => { const i = TRACKS.indexOf(t); if (i >= 0 && i !== cur){ TRACKS.splice(i, 1); if (cur > i) cur--; renderTracks(); } });
+});
 
 addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('show'); });
 addEventListener('dragleave', e => { if (e.target === $('drop')) $('drop').classList.remove('show'); });
