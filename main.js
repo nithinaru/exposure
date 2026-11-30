@@ -600,7 +600,7 @@ VERSION_LIST.forEach((v, i) => {
 });
 
 // ---------- audio ----------
-// put your files in /audio. switching tracks keeps the timestamp, so you can A/B the mixes
+// put your files in /audio. every song starts from the top when you pick it
 const TRACKS = [
   { name: 'out of my mind', src: 'audio/original.mp3' },
   { name: 'mike dean mix', src: 'audio/mike-dean.mp3' },
@@ -610,7 +610,7 @@ const TRACKS = [
 const DEMO = 2;
 const MUTED = new URLSearchParams(location.search).has('mute'); // ?mute: analyse but stay silent (for testing)
 let wave = new Float32Array(2048);
-let ac, an, out, freq, audioEl, cur = -1, demo = null, mic = null, pendingPos = 0;
+let ac, an, out, freq, audioEl, cur = -1, demo = null, mic = null;
 
 function initAudio(){
   ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -620,7 +620,6 @@ function initAudio(){
   freq = new Uint8Array(an.frequencyBinCount); wave = new Float32Array(an.fftSize);
   audioEl = new Audio(); audioEl.crossOrigin = 'anonymous'; audioEl.preload = 'auto';
   audioEl.addEventListener('ended', () => playTrack(cur));
-  audioEl.addEventListener('loadedmetadata', () => { if (pendingPos){ audioEl.currentTime = Math.min(pendingPos, audioEl.duration - 0.5); pendingPos = 0; } });
   audioEl.addEventListener('error', () => { const t = TRACKS[cur]; if (!t || t.demo || t.mic) return; toast(`no ${t.src} yet, playing the demo (or drop a file)`); playTrack(DEMO); });
   ac.createMediaElementSource(audioEl).connect(an);
 }
@@ -630,7 +629,6 @@ function stopMic(){ if (!mic) return; mic.stream.getTracks().forEach(t => t.stop
 async function playTrack(i){
   if (!ac) return;
   const t = TRACKS[i];
-  const wasPos = (cur >= 0 && TRACKS[cur].src && !audioEl.paused) ? audioEl.currentTime : 0;
   stopDemo(); stopMic(); out.gain.value = MUTED ? 0 : 1; cur = i; renderTracks();
   if (ac.state !== 'running') ac.resume();
   if (t.demo){ audioEl.pause(); startDemo(); setPlayLabel(true); return; }
@@ -643,7 +641,9 @@ async function playTrack(i){
     } catch (e) { toast('mic blocked'); }
     return;
   }
-  if (audioEl.src !== new URL(t.src, location.href).href){ pendingPos = wasPos; audioEl.src = t.src; }
+  // every song starts from the top, even picking the one that's already playing
+  if (audioEl.src !== new URL(t.src, location.href).href) audioEl.src = t.src;
+  else audioEl.currentTime = 0;
   try { await audioEl.play(); setPlayLabel(true); } catch (e) {}
 }
 
