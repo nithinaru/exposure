@@ -116,7 +116,7 @@ const glslCommon = /* glsl */`
 // spot travelled since the last frame into an HDR buffer that decays like a
 // shutter. brightness ends up proportional to dwell time, like real light.
 // =====================================================================
-const SAMPLES = mobile ? 1200 : 3000, HAZE_SAMPLES = mobile ? 300 : 800;
+const SAMPLES = mobile ? 2000 : 6000, HAZE_SAMPLES = mobile ? 200 : 500;
 const laserVert = /* glsl */`
   ${glslCommon}
   #define NB ${NB}
@@ -153,9 +153,14 @@ const laserVert = /* glsl */`
       s = warp(clamp(mix(st.x, st.y, f), 0.0, 1.0));
       float x = -0.86 + 1.5 * s;
       float R = 0.035 + 0.36 * pow(min(s / 0.2, 1.0), 1.5) + 0.22 * smoothstep(0.18, 0.45, s) + 0.15 * smoothstep(0.45, 0.65, s) + 0.14 * smoothstep(0.65, 1.0, s);
-      R *= 1.0 + 0.045 * sin(rot * 0.0137 + aBeam) + 0.025 * sin(rot * 0.0071 + aBeam * 3.0) + 0.012 * sin(rot * 0.21 + aBeam);
+      // ropes: every pass lands inside one of a few bundles, so fibres pack into thick strands with gaps between
+      float pass = rot / 6.2832;
+      float bid = floor(pass / 16.0) + aBeam * 31.0;
+      float bundle = (hash(bid) - 0.5) * 0.16 + 0.03 * sin(pass * 0.011 + aBeam);
+      float fibre = (hash(floor(pass) + aBeam * 7.0) - 0.5) * 0.007;
+      R *= 1.0 + bundle + fibre;
       R *= 1.0 - 0.38 * smoothstep(0.12, 0.25, s) * (1.0 - smoothstep(0.42, 0.55, s)) * (0.5 + 0.5 * sin(rot * 0.0043 + aBeam * 2.3));
-      float x2 = 0.02 * sin(rot * 0.019 + aBeam * 2.0);
+      float x2 = (hash(bid + 3.1) - 0.5) * 0.05;
       float blue = smoothstep(0.55, 1.0, s);
       float roll = blue * (0.12 + 0.25 * sin(s * 37.0 + aBeam * 1.3)) + 0.03 * sin(s * 11.0);
       float yaw = blue * 0.28 * sin(s * 23.0 + 1.3 + aBeam);
@@ -167,12 +172,13 @@ const laserVert = /* glsl */`
       I = (0.45 + 0.5 * uLoud) * (1.0 + 1.4 * st.z) + wave * 1.8;
       I *= 1.0 + 0.9 * uMid * g(s - uCent, 0.14);
       I *= 1.0 + 0.8 * (1.0 - smoothstep(0.1, 0.22, s));
+      I *= 1.0 + 1.3 * g(s - 0.32, 0.1) + 0.6 * g(s - 0.48, 0.06); // the bright orange body and green ring on the cover
       float gl = hash(floor(aI * uN) + aBeam * 917.0 + floor(uTime * 24.0));
       I *= 1.0 + blue * uHigh * (step(0.985, gl) * 6.0 + (gl - 0.5) * 0.5);
       // the scanner blanks in and out, so you get swirling arcs rather than full rings
       float bl = fbm(vec3(cos(rot) * 1.3, sin(rot) * 1.3, rot * 0.0025 + aBeam * 7.0));
-      I *= (0.35 + 0.65 * smoothstep(0.18, 0.5, bl)) * 1.35;
-      loose = 0.04 + 0.1 * blue;
+      I *= (0.55 + 0.45 * smoothstep(0.18, 0.5, bl)) * 1.2;
+      loose = 0.015 + 0.05 * blue;
     } else {
       float k = float(b - NB);
       s = 0.66;
@@ -201,14 +207,14 @@ const laserVert = /* glsl */`
     p += disp;
 
     if (uLayer < 0.5){
-      I *= (0.45 + 1.5 * dens * dens) * max(0.15, 1.0 - 0.75 * hs) * (1.0 + 0.5 * uKick);
+      I *= (0.7 + 0.7 * dens) * max(0.15, 1.0 - 0.75 * hs) * (1.0 + 0.5 * uKick);
     } else {
       // scattered light: what the haze glows with around the beams. kicks flash it like a strobe in fog
-      I *= dens * dens * 3.0 * (1.0 + 1.3 * hs) * (uHaze + 2.2 * uKick + 0.8 * uSnare);
+      I *= dens * 0.5 * (1.0 + 1.3 * hs) * (uHaze + 2.2 * uKick + 0.8 * uSnare);
     }
     vCol = col * I * uK * uPower;
     vec4 mv = viewMatrix * vec4(p, 1.0);
-    gl_PointSize = uPx * (uLayer < 0.5 ? 34.0 : 150.0) * 3.0 / -mv.z;
+    gl_PointSize = uPx * (uLayer < 0.5 ? 12.0 : 70.0) * 3.0 / -mv.z;
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -217,7 +223,7 @@ const laserFrag = /* glsl */`
   varying vec3 vCol;
   void main(){
     vec2 c = gl_PointCoord - 0.5; float r2 = dot(c, c) * 4.0;
-    float I = uLayer < 0.5 ? exp(-r2 * 7.0) * 0.8 + exp(-r2 * 30.0) * 0.5 : exp(-r2 * 3.0) * (1.0 - r2);
+    float I = uLayer < 0.5 ? exp(-r2 * 9.0) : exp(-r2 * 3.0) * (1.0 - r2);
     gl_FragColor = vec4(vCol * max(I, 0.0), 1.0);
   }
 `;
@@ -348,7 +354,7 @@ const beamFrag = /* glsl */`
     c = mix(c, vec3(0.45, 0.7, 1.0), smoothstep(0.75, 1.0, u));
     float fade = smoothstep(0.0, 0.015, u) * (1.0 - smoothstep(0.78, 1.0, u));
     float prof = mix(0.35, 1.0, smoothstep(0.06, 0.25, u));
-    float I = (core * 3.2 + glow * 1.5) * prof * fade * (0.55 + 0.6 * uLoud + 1.4 * uKick) * uPower;
+    float I = (core * 1.5 + glow * 0.6) * prof * fade * (0.55 + 0.6 * uLoud + 1.4 * uKick) * uPower;
     gl_FragColor = vec4(c * I * uGain, 1.0);
   }
 `;
@@ -369,7 +375,7 @@ const beamFrag = /* glsl */`
   const m = new THREE.ShaderMaterial({
     uniforms: U,
     vertexShader: `uniform float uKick, uPx; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = uPx * 30.0 * (3.0 + uKick * 1.5) / -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uKick, uLoud, uGain, uPower; void main(){ float d = length(gl_PointCoord - 0.5); float I = exp(-d * d * 40.0) * 2.0 + exp(-d * d * 10.0) * 0.2; gl_FragColor = vec4(vec3(1.0, 0.08, 0.03) * I * (0.7 + uLoud + uKick * 1.5) * uPower * uGain, 1.0); }`,
+    fragmentShader: `uniform float uKick, uLoud, uGain, uPower; void main(){ float d = length(gl_PointCoord - 0.5); float I = exp(-d * d * 40.0) * 2.0 + exp(-d * d * 10.0) * 0.2; gl_FragColor = vec4(vec3(1.0, 0.08, 0.03) * I * 0.45 * (0.7 + uLoud + uKick * 1.5) * uPower * uGain, 1.0); }`,
     blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true,
   });
   scene.add(new THREE.Points(geo, m));
@@ -403,7 +409,7 @@ composer.addPass(bloom);
 // colour slide film: bright light spills into neighbouring dye layers (red burns to orange, blue to cyan),
 // each layer saturates on its own shoulder, and a toe crushes faint haze to true black
 const film = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uExposure: { value: 0.14 } },
+  uniforms: { tDiffuse: { value: null }, uExposure: { value: 0.3 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float uExposure; varying vec2 vUv;
@@ -414,7 +420,7 @@ const film = new ShaderPass({
       vec3 o = 1.0 - exp(-X * 1.15);
       // vibrance: push colour away from grey, more where it's already strong, like saturated slide stock
       float l = dot(o, vec3(0.2126, 0.7152, 0.0722));
-      o = clamp(mix(vec3(l), o, 1.35), 0.0, 1.0);
+      o = clamp(mix(vec3(l), o, 1.5), 0.0, 1.0);
       gl_FragColor = vec4(o, 1.0);
     }`,
 });
@@ -703,7 +709,7 @@ let mode = 'live', expStart = performance.now(), dragging = false;
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 function shutter(){
   if (mode === 'exposure') return 60;
-  return 1.6 - 0.7 * U.uLoud.value;
+  return 2.6 - 0.9 * U.uLoud.value;
 }
 function setMode(m){
   mode = m;
@@ -776,7 +782,7 @@ function frame(now){
   const keep = Math.exp(-dt / tau);
   decayMat.uniforms.uA.value = 1 - keep;
   // laser dots deposit energy per unit time; continuous meshes deposit their steady level
-  U.uK.value = 0.0055 * dt * 60 * (900 / SAMPLES);
+  U.uK.value = 0.0125 * dt * 60 * (900 / SAMPLES);
   U.uGain.value = (1 - keep) * (mode === 'exposure' ? 0.6 : 1);
   if (mode === 'exposure') U.uK.value *= 0.08;
   renderer.autoClear = false;
