@@ -17,7 +17,7 @@ export function create(ctx, opts = {}){
     const sc = new THREE.Scene(); sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mt)); return { sc, mt };
   };
   const feed = quad(/* glsl */`
-    uniform sampler2D tPrev, tInj; uniform float uTime, uKick, uBass, uTwist, uSmoke, uAsp; varying vec2 vUv;
+    uniform sampler2D tPrev, tInj; uniform float uTime, uKick, uBass, uTwist, uSmoke, uAsp, uSynth, uSway; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
     float fbm(vec2 p){ return 0.5 * n(p) + 0.25 * n(p * 2.1 + 3.7) + 0.125 * n(p * 4.3 + 9.1); }
@@ -26,15 +26,15 @@ export function create(ctx, opts = {}){
     void main(){
       vec2 c = vec2(0.42, 0.5), d = vUv - c; d.x *= uAsp;
       vec2 q = vec2(vUv.x * uAsp, vUv.y) * 2.2 + vec2(uTime * 0.03, -uTime * 0.02);
-      vec2 v = curl(q) * 0.0022 * (0.5 + uSmoke) * (1.0 + 0.6 * uBass);
+      vec2 v = curl(q) * 0.0022 * (0.5 + uSmoke) * (1.0 + 0.6 * uBass + 0.8 * uSynth + 0.4 * uSway);
       float ang = 0.006 * uTwist;
       vec2 r = vec2(d.x * cos(ang) - d.y * sin(ang), d.x * sin(ang) + d.y * cos(ang));
-      vec2 uv = c + vec2(r.x / uAsp, r.y) * (1.0 - 0.0025 - 0.018 * uKick) - vec2(v.x / uAsp, v.y);
+      vec2 uv = c + vec2(r.x / uAsp, r.y) * (1.0 - 0.0025 - 0.006 * uKick) - vec2(v.x / uAsp, v.y);
       // a soft four-tap spread so colour bleeds like ink in water
       vec2 px = vec2(1.2 / 900.0 / uAsp, 1.2 / 900.0);
       vec3 prev = texture2D(tPrev, uv).rgb * 0.6 + (texture2D(tPrev, uv + vec2(px.x, 0)).rgb + texture2D(tPrev, uv - vec2(px.x, 0)).rgb + texture2D(tPrev, uv + vec2(0, px.y)).rgb + texture2D(tPrev, uv - vec2(0, px.y)).rgb) * 0.1;
-      gl_FragColor = vec4(prev * (${DECAY} + 0.025 * uBass) + texture2D(tInj, vUv).rgb * ${FEEDIN}, 1.0);
-    }`, { tPrev: { value: null }, tInj: { value: null }, uTime: U.uTime, uKick: U.uKick, uBass: U.uBass, uTwist: U.uTwist, uSmoke: U.uSmoke, uAsp: { value: 1 } });
+      gl_FragColor = vec4(prev * min(0.985, ${DECAY} + 0.02 * uBass + 0.035 * uSynth) + texture2D(tInj, vUv).rgb * ${FEEDIN}, 1.0);
+    }`, { tPrev: { value: null }, tInj: { value: null }, uTime: U.uTime, uKick: U.uKick, uBass: U.uBass, uTwist: U.uTwist, uSmoke: U.uSmoke, uSynth: U.uSynth, uSway: U.uSway, uAsp: { value: 1 } });
   const out = quad(/* glsl */`
     uniform sampler2D tFeed, tInj; uniform float uGain; varying vec2 vUv;
     void main(){ gl_FragColor = vec4((texture2D(tFeed, vUv).rgb * ${FEEDOUT} + texture2D(tInj, vUv).rgb * ${SHARP}) * uGain, 1.0); }`,

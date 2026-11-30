@@ -152,7 +152,7 @@ const SAMPLES = mobile ? 3000 : 9000;
 const laserVert = /* glsl */`
   ${glslCommon}
   #define NB ${NB}
-  uniform float uK, uPx, uN, uHead, uFps, uTau, uWin, uSub, uSubN, uBounce, uBdir, uTwist, uBreath, uShimmer, uNow, uSmoke;
+  uniform float uK, uPx, uN, uHead, uFps, uTau, uWin, uSub, uSubN, uBounce, uBdir, uTwist, uBreath, uShimmer, uNow, uSmoke, uSway, uSwayPh, uSynth;
   uniform sampler2D uHF;
   uniform vec4 uWake[8];
   uniform vec3 uView;
@@ -204,9 +204,9 @@ const laserVert = /* glsl */`
       // kick bounce (lopsided: one side gives more, with a smaller second lobe), bass breathing in the bell and body,
       // a hat shimmer running round the blue loops
       float th = rot;
-      R *= 1.0 + uBounce * (0.5 + 0.5 * s) * (0.3 + 0.7 * (0.5 + 0.5 * cos(th - uBdir)) + 0.3 * cos(2.0 * th - uBdir * 1.7));
-      R *= 1.0 + 0.07 * uBreath * (1.0 - smoothstep(0.3, 0.6, s));
-      R *= 1.0 + 0.018 * uShimmer * smoothstep(0.55, 1.0, s) * sin(7.0 * th - uTime * 18.0 + s * 20.0);
+      // no bounces: the bass slowly fills the bell, and synths roll long silky waves round the rings
+      R *= 1.0 + 0.06 * uBreath * (1.0 - smoothstep(0.3, 0.6, s));
+      R *= 1.0 + uSynth * (0.045 + 0.04 * s) * sin(3.0 * th + s * 7.0 - uTime * 1.1);
       float x2 = 0.02 * sin(pass * 0.031 + fb * 2.0);
       float blue = smoothstep(0.55, 1.0, s);
       float roll = blue * (0.12 + 0.25 * sin(s * 37.0 + fb * 1.3)) + 0.03 * sin(s * 11.0);
@@ -219,8 +219,15 @@ const laserVert = /* glsl */`
       yaw += (n3(vec3(pn * 0.7, fb, 13.0)) - 0.5) * (0.12 + 0.3 * s);
       vec3 off = vec3(0.0, n3(vec3(pn, 2.0, fb)) - 0.5, n3(vec3(pn, 7.0, fb)) - 0.5) * 0.06 * (0.3 + s);
       vec3 q = vec3(0.0, cos(rot) * R, sin(rot) * R);
-      p = vec3(x + x2, 0.0, 0.0) + off + rotY(yaw) * rotZ(roll + uTwist * 0.45 * s * s) * q; // snare sway tilts the rings, more toward the mouth
+      // the body moves: a slow wave travels from the apex to the mouth and bends the whole cone,
+      // feet planted at the spark, the rest swaying, like someone moving to the song
+      float body = uSway * (0.12 + 0.88 * s * s);
+      vec3 sway = vec3(0.0, sin(6.2832 * (s * 0.75 - uSwayPh)) * 0.16, cos(6.2832 * (s * 0.6 - uSwayPh * 0.83)) * 0.12) * body;
+      float lean = sin(6.2832 * uSwayPh * 0.5) * uSway * 0.22 * s;
+      p = vec3(x + x2, 0.0, 0.0) + off + sway + rotY(yaw) * rotZ(roll + lean) * q;
       col = ramp(s);
+      // synths: an oil-slick shimmer, colour sliding along the spectrum around each ring
+      col = mix(col, hueShift(col, 0.9 * sin(th + s * 5.0 + uTime * 0.6)), uSynth * 0.55);
       I = (0.45 + 0.5 * mix(loud, uNow, 0.6)) * (1.0 + 0.5 * boost); // mostly the loudness of right now
       I *= 1.0 + 0.9 * mid * g(s - cent, 0.14);
       I *= 1.0 + 0.8 * bell;
@@ -229,7 +236,7 @@ const laserVert = /* glsl */`
       float bl = fbm(vec3(cos(rot) * 1.3, sin(rot) * 1.3, rot * 0.0025 + fb * 7.0));
       I *= (0.55 + 0.45 * smoothstep(0.18, 0.5, bl)) * 1.2;
       loose = 0.015 + 0.05 * blue;
-      wide = 1.0 + 0.5 * blue;
+      wide = (1.0 + 0.5 * blue) * (1.0 + 0.6 * uSynth); // synth light goes silky and wide
     } else {
       // the curl: a teardrop loop that leaves the beam's tip, sweeps down-left and folds back
       float k = fb - float(NB);
@@ -291,7 +298,7 @@ const wake = Array.from({ length: 8 }, () => new THREE.Vector4(9, 9, 9, 0));
 U.uWake = { value: wake }; U.uView = { value: new THREE.Vector3(0, 0, -1) };
 U.uSub = { value: 0 }; U.uSubN = { value: 1 };
 for (const k of ['uBounce', 'uBdir', 'uTwist', 'uBreath', 'uShimmer']) U[k] = { value: 0 };
-U.uNow = { value: 0.3 }; U.uSmoke = { value: 0.7 };
+U.uNow = { value: 0.3 }; U.uSmoke = { value: 0.7 }; U.uSway = { value: 0 }; U.uSwayPh = { value: 0 }; U.uSynth = { value: 0 };
 function buildLaser(n){
   const N = NBT * n * 4;
   const aBeam = new Float32Array(N), aI = new Float32Array(N), aEnd = new Float32Array(N), aSide = new Float32Array(N);
@@ -517,6 +524,9 @@ const ICON = {
   shutter: '<path d="M12 3.1c4.9 0 8.9 4 8.9 8.9s-4 8.9-8.9 8.9S3.1 16.9 3.1 12 7.1 3.1 12 3.1zM9.1 3.6l5.6 9.6M20.6 9.5l-11 .1M17.4 19.1l-5.6-9.5M3.6 14.7l11 .1"/>',
   smoke: '<path d="M5 20.3c-1.8-3.2 1.6-4.6.4-7.8-.9-2.4-2.3-3.5-.8-6.4M11.8 20.6c-2.3-3.6 2.1-5.4.6-9.1-1-2.6-2.5-4.3-.4-7.4M18.6 20.2c-1.7-3 1.4-4.4.3-7.4-.8-2.2-2-3.4-.5-6"/>',
   react: '<path d="M2.4 12.3h4.4l2-5.6 3.3 11.2 2.4-8.1 1.6 2.6h5.6"/>',
+  play: '<path d="M6.4 3.6c-.5 5.4-.4 11.3.3 16.9 4.6-2.4 9.3-5.1 13.4-8.3C16.2 9 11.3 6 6.4 3.6z"/>',
+  develop: '<path d="M12.2 1.8c-.3 3.1-.1 6.4.3 9.1M12 22.3c.2-3.4 0-6.6-.4-9.6M1.9 11.7c3.2.4 6.6.1 9.3-.3M22.2 12.3c-3.3-.3-6.5-.1-9.5.3M4.6 4.4c2 2.1 4.2 4.5 6 6.2M19.5 19.7c-2.2-2.2-4.4-4.4-6.3-6.4M19.3 4.2c-2.1 2.2-4.3 4.3-6.2 6.3M4.4 19.6c2.3-2.1 4.4-4.2 6.3-6.2"/>',
+  stock: '<path d="M3.5 12.2c3-.3 5.6-2.4 8.6-2.4s5.4 2.1 8.4 2.2M3.4 15.6c3-.3 5.7-2.3 8.7-2.3s5.4 2 8.4 2.1M7 6.4c1.5-1.6 3.2-2.4 5-2.4s3.6.8 5 2.4"/>',
   upload: '<path d="M12 18.6V5.6M7.2 10.1c1.7-1.6 3.3-3.2 4.8-4.8 1.6 1.6 3.2 3.2 4.9 4.8M5 20.4c4.6.2 9.3.2 14 0"/>',
 };
 const ico = (k, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[k] || ''}</svg>`;
@@ -558,6 +568,7 @@ document.querySelectorAll('.dial').forEach(el => {
   const d = DIALS[el.dataset.k], out = el.querySelector('b'), bar = el.querySelector('u');
   const show = () => { out.textContent = d.fmt(d.v); bar.style.transform = `scaleX(${(d.v - d.min) / (d.max - d.min)})`; };
   const put = v => { d.v = Math.min(d.max, Math.max(d.min, v)); d.set(d.v); show(); };
+  d.put = put;
   let x0 = null, v0 = 0;
   el.addEventListener('pointerdown', e => { x0 = e.clientX; v0 = d.v; el.setPointerCapture(e.pointerId); el.classList.add('drag'); });
   el.addEventListener('pointermove', e => { if (x0 !== null) put(v0 + (e.clientX - x0) / 160 * (d.max - d.min)); });
@@ -575,7 +586,7 @@ canvas.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clie
 canvas.addEventListener('pointerup', e => {
   if (!downAt) return;
   const still = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5 && performance.now() - downAt.t < 300;
-  downAt = null; if (!still) return;
+  downAt = null; if (!still || ringOpen) return;
   clearTimeout(clickTimer);
   clickTimer = setTimeout(() => setStock(NAMES[(NAMES.indexOf(stock) + 1) % (NAMES.length - 1)]), 260);
 });
@@ -717,7 +728,7 @@ addEventListener('drop', e => {
 
 // ---------- analysis: whole-song features ----------
 function feature(atk, rel){ return { raw: 0, prev: 0, floor: 0.2, peak: 0.6, v: 0, atk, rel, flux: 0 }; }
-const F = { bass: feature(0.85, 0.16), mid: feature(0.6, 0.12), high: feature(0.8, 0.22), loud: feature(0.6, 0.1), snr: feature(0.85, 0.25) };
+const F = { flat: feature(0.08, 0.08), bass: feature(0.85, 0.16), mid: feature(0.6, 0.12), high: feature(0.8, 0.22), loud: feature(0.6, 0.1), snr: feature(0.85, 0.25) };
 let lastKick = 0, lastSnare = 0, kickEnv = 0, snareEnv = 0, playing = false, centroid = 0.4, kicks = 0;
 function avgHz(lo, hi){
   const hz = ac.sampleRate / an.fftSize; const a = Math.max(1, Math.floor(lo / hz)), b = Math.max(a + 1, Math.ceil(hi / hz));
@@ -734,7 +745,7 @@ function level(f, raw){
 }
 // the scanner: each beam walks apex -> mouth on its own, offset so the cone stays covered
 const beams = Array.from({ length: NBT }, (_, b) => ({ s: b / NB, boost: 0 }));
-let rot = 0, bounceX = 0, bounceV = 0, bounceDir = 0, twistX = 0, twistV = 0;
+let rot = 0, bounceX = 0, bounceV = 0, bounceDir = 0, twistX = 0, twistV = 0, energyEnv = 0, swayPush = 0, synthEnv = 0;
 function writeRow(r, rt, loud, kick, snare, high, mid, bass, cent){
   const o = r * HW * 4;
   hdata[o] = rt; hdata[o + 1] = loud; hdata[o + 2] = kick; hdata[o + 3] = snare;
@@ -804,7 +815,30 @@ function readAudio(dt){
   }
   bounceX = Math.max(-0.3, Math.min(0.4, bounceX)); twistX = Math.max(-0.5, Math.min(0.5, twistX));
   U.uBounce.value = bounceX; U.uBdir.value = bounceDir; U.uTwist.value = twistX;
-  U.uBreath.value += (U.uBass.value * REACT - U.uBreath.value) * Math.min(1, dt * 14);
+  U.uBreath.value += (U.uBass.value * REACT - U.uBreath.value) * Math.min(1, dt * 3);
+  // the dance: an energy envelope that rises and falls smoothly (no per-hit jolts) sets how much the body moves,
+  // and the wave keeps travelling, a bit faster when the song pushes. kicks only nudge it along
+  const eTarget = Math.min(1.4, (0.35 * U.uLoud.value + 0.35 * U.uBass.value + 0.3 * U.uMid.value) * REACT * 1.4);
+  energyEnv += (eTarget - energyEnv) * Math.min(1, dt * (eTarget > energyEnv ? 2.2 : 0.9));
+  U.uSway.value = playing ? energyEnv : energyEnv * 0.5 + 0.12;
+  swayPush += (kickHit ? 0.06 : 0); swayPush *= Math.exp(-dt * 3);
+  U.uSwayPh.value += dt * (0.18 + 0.32 * energyEnv) + swayPush * dt * 8;
+  // synths: sustained, tonal sound in the mids/highs (low spectral flatness) rather than drum transients
+  if (an && ac.state === 'running' && freq){
+    const hz = ac.sampleRate / an.fftSize, a0 = Math.floor(250 / hz), a1 = Math.floor(5000 / hz);
+    let lg = 0, ar = 0, nn = 0;
+    // byte data is in decibels, flatness needs real power: back out of the dB scale first
+    const dbLo = an.minDecibels, dbSpan = an.maxDecibels - an.minDecibels;
+    for (let k = a0; k < a1; k++){ const pw = Math.pow(10, (dbLo + freq[k] / 255 * dbSpan) / 10) + 1e-12; lg += Math.log(pw); ar += pw; nn++; }
+    const flat = Math.exp(lg / nn) / (ar / nn); // 1 = noisy, 0 = pure tones
+    // relative to this song's own recent range, so it lights up when the synths come in, not all the time
+    level(F.flat, flat);
+    const tonal = Math.max(0, 1 - F.flat.v * 1.4);
+    const steady = Math.max(0, Math.min(1, 1.2 - F.snr.flux * 12));
+    window.__synth = { flat: +flat.toFixed(2), tonal: +tonal.toFixed(2), steady: +steady.toFixed(2) };
+    synthEnv += (tonal * steady * F.mid.v - synthEnv) * Math.min(1, dt * 1.5);
+  } else synthEnv *= Math.exp(-dt);
+  U.uSynth.value = Math.max(0, Math.min(1, (synthEnv * 1.2 - 0.42) * 2.4)) * Math.min(1, REACT);
   U.uShimmer.value += (U.uHigh.value * REACT - U.uShimmer.value) * Math.min(1, dt * 20);
   U.uNow.value += (Math.max(0.15, 0.3 + (U.uLoud.value - 0.3) * REACT) - U.uNow.value) * Math.min(1, dt * 18);
   writeRow((head = (head + 1) % HN), rot, L, kickEnv * R, snareEnv * R, U.uHigh.value * R, U.uMid.value * R, U.uBass.value * R, U.uCent.value);
@@ -861,7 +895,7 @@ function printShot(){
   ex.width = src.width; ex.height = src.height;
   const c2 = ex.getContext('2d'); c2.drawImage(src, 0, 0);
   const s = DPR, pad = 26 * s;
-  c2.font = `${12 * s}px 'Young Serif', Georgia, serif`; c2.fillStyle = 'rgba(244,241,234,.8)'; c2.textBaseline = 'bottom';
+  c2.font = `${13 * s}px 'IM Fell DW Pica', Georgia, serif`; c2.fillStyle = 'rgba(244,241,234,.8)'; c2.textBaseline = 'bottom';
   const secs = Math.round((performance.now() - expStart) / 1000);
   const tr = TRACKS[cur] ? TRACKS[cur].name : '';
   c2.fillText(`etch${tr ? '  ·  ' + tr : ''}`, pad, ex.height - pad - 16 * s);
@@ -872,6 +906,125 @@ function printShot(){
   ex.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `exposure-${Date.now()}.png`; a.click(); });
   toast('developed. saved to downloads');
 }
+
+
+// ---------- interfaces: sleeve, program, radial ----------
+const UIS = ['sleeve', 'program', 'radial'];
+const homes = { versions: $('versions').parentNode, credit: $('credit').parentNode };
+const cycle = (arr, v) => arr[(arr.indexOf(v) + 1) % arr.length];
+function setUI(mode){
+  document.body.classList.remove(...UIS.map(u => 'ui-' + u), 'folded');
+  document.body.classList.add('ui-' + mode);
+  document.querySelectorAll('#uiswitch button').forEach(b => b.classList.toggle('on', b.dataset.ui === mode));
+  const side = document.querySelector('.side'), chrome = document.querySelector('.chrome');
+  if (mode === 'program'){ side.insertBefore($('versions'), side.children[1]); chrome.appendChild($('credit')); }
+  else { homes.versions.insertBefore($('versions'), homes.versions.firstChild); homes.credit.insertBefore($('credit'), homes.credit.firstChild); }
+  try { localStorage.setItem('etch.ui', mode); } catch (e) {}
+}
+document.querySelectorAll('#uiswitch button').forEach(b => b.onclick = () => setUI(b.dataset.ui));
+document.querySelector('.mark').addEventListener('click', () => { if (document.body.classList.contains('ui-program')) document.body.classList.toggle('folded'); });
+
+// the ring: press and hold (or right click) anywhere, slide to an item, let go
+const RING = [
+  { k: 'play', label: () => (audioEl && !audioEl.paused) || (ac && ac.state === 'running' && !(TRACKS[cur] && TRACKS[cur].src)) ? 'pause' : 'play', go: () => togglePlay() },
+  { k: 'og', label: () => 'light · ' + (VERSION_LIST.find(v => v.key === vkey)?.label || vkey), go: () => setVersion(cycle(VERSION_LIST.map(v => v.key), vkey)) },
+  { k: 'stock', label: () => 'stock · ' + stock, go: () => setStock(cycle(NAMES.slice(0, -1), stock)) },
+  { k: 'exposure', label: () => mode === 'exposure' ? 'back to live' : 'long exposure', go: () => setMode(mode === 'exposure' ? 'live' : 'exposure') },
+  { k: 'develop', label: () => 'develop', go: () => develop() },
+  { k: 'shutter', label: () => 'shutter · ' + SHUTTER.toFixed(1) + 's', go: () => { const v = [0.4, 0.8, 1.6, 3.2]; const i = v.findIndex(x => x >= SHUTTER - 0.01); DIALS.shutter.put(v[(i + 1) % v.length]); } },
+  { k: 'smoke', label: () => 'smoke · ' + Math.round(U.uSmoke.value * 100) + '%', go: () => { const v = [0, 0.7, 1.4, 2]; const i = v.findIndex(x => x >= U.uSmoke.value - 0.01); DIALS.smoke.put(v[(i + 1) % v.length]); } },
+  { k: 'upload', label: () => 'your own song', go: () => $('file').click() },
+];
+const ringEl = $('radial');
+ringEl.innerHTML = '<div class="core"></div>' + RING.map(r => `<div class="it" data-k="${r.k}">${ico(r.k)}<span></span></div>`).join('');
+let ringOpen = false, ringAt = null, holdT = 0, hot = -1;
+function openRing(x, y){
+  ringOpen = true; ringAt = { x, y }; hot = -1; controls.enabled = false; clearTimeout(clickTimer);
+  ringEl.style.left = x + 'px'; ringEl.style.top = y + 'px';
+  [...ringEl.querySelectorAll('.it')].forEach((el, i) => {
+    const a = -Math.PI / 2 + i / RING.length * Math.PI * 2, R = 104;
+    el.style.transform = `translate(${Math.cos(a) * R}px, ${Math.sin(a) * R}px) scale(1)`;
+    el.querySelector('span').textContent = RING[i].label(); el.classList.remove('hot');
+  });
+  ringEl.classList.add('open'); $('hint').classList.add('gone');
+}
+function closeRing(fire){
+  if (!ringOpen) return;
+  ringOpen = false; ringEl.classList.remove('open'); controls.enabled = !V.ownCamera;
+  ringEl.querySelectorAll('.it').forEach(el => { el.style.transform = 'translate(0,0) scale(.3)'; });
+  if (fire && hot >= 0) RING[hot].go();
+}
+canvas.addEventListener('pointerdown', e => {
+  if (!document.body.classList.contains('ui-radial') || e.button > 0) return;
+  clearTimeout(holdT); const x = e.clientX, y = e.clientY;
+  holdT = setTimeout(() => openRing(x, y), 300);
+});
+addEventListener('pointermove', e => {
+  if (holdT && downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) { clearTimeout(holdT); holdT = 0; }
+  if (!ringOpen) return;
+  const dx = e.clientX - ringAt.x, dy = e.clientY - ringAt.y, d = Math.hypot(dx, dy);
+  let a = Math.atan2(dy, dx) + Math.PI / 2; if (a < 0) a += Math.PI * 2;
+  hot = d > 34 ? Math.round(a / (Math.PI * 2) * RING.length) % RING.length : -1;
+  ringEl.querySelectorAll('.it').forEach((el, i) => el.classList.toggle('hot', i === hot));
+});
+addEventListener('pointerup', e => {
+  clearTimeout(holdT); holdT = 0;
+  if (!ringOpen) return;
+  // a tap straight on an item works too
+  const t = e.target.closest && e.target.closest('#radial .it'); if (t) hot = RING.findIndex(r => r.k === t.dataset.k);
+  closeRing(true);
+});
+canvas.addEventListener('contextmenu', e => { if (!document.body.classList.contains('ui-radial')) return; e.preventDefault(); openRing(e.clientX, e.clientY); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeRing(false); });
+try { const su = localStorage.getItem('etch.ui'); setUI(UIS.includes(su) ? su : 'sleeve'); } catch (e) { setUI('sleeve'); }
+
+// ---------- the film strip ----------
+// the progress bar is a strip of 35mm film. every few seconds of song it develops a tiny frame of the light,
+// so the strip fills up with your listen. click a frame to go back to that moment.
+const FRAME_SEC = 4;
+const filmStrip = $('frames'), shots = new Map();
+let stripKey = '';
+function buildStrip(){
+  const dur = audioEl && TRACKS[cur] && TRACKS[cur].src ? audioEl.duration : 0;
+  const key = (TRACKS[cur] ? TRACKS[cur].name : '') + ':' + Math.round(dur || 0);
+  if (key === stripKey) return; stripKey = key; shots.clear(); filmStrip.innerHTML = '';
+  const n = dur ? Math.ceil(dur / FRAME_SEC) : 24;
+  for (let i = 0; i < n; i++){
+    const f = document.createElement('button'); f.className = 'frame'; f.dataset.i = i;
+    f.innerHTML = `<em>${i + 1}${i % 2 ? 'A' : ''}</em>`;
+    f.onclick = () => { if (audioEl && TRACKS[cur].src && audioEl.duration) audioEl.currentTime = Math.min(audioEl.duration - 0.2, i * FRAME_SEC); };
+    filmStrip.appendChild(f);
+  }
+}
+const thumb = document.createElement('canvas'); thumb.width = 96; thumb.height = 64;
+const tctx = thumb.getContext('2d');
+let lastShot = -1;
+function maybeShoot(){
+  const live = audioEl && TRACKS[cur] && TRACKS[cur].src && audioEl.duration;
+  const t = live ? audioEl.currentTime : U.uTime.value;
+  const i = Math.floor(t / FRAME_SEC);
+  if (i === lastShot) return; lastShot = i;
+  buildStrip();
+  const kids = filmStrip.children; if (!kids.length) return;
+  const slot = live ? kids[i] : kids[i % kids.length];
+  if (!slot) return;
+  const src = renderer.domElement, ar = src.width / src.height, w = src.height * 1.5;
+  tctx.fillStyle = '#000'; tctx.fillRect(0, 0, 96, 64);
+  tctx.drawImage(src, Math.max(0, (src.width - w) / 2), 0, Math.min(src.width, w), src.height, 0, 0, 96, 64);
+  slot.style.backgroundImage = `url(${thumb.toDataURL('image/jpeg', 0.7)})`;
+  slot.classList.add('shot');
+}
+function stripPlayhead(){
+  const live = audioEl && TRACKS[cur] && TRACKS[cur].src && audioEl.duration;
+  const n = filmStrip.children.length; if (!n) return;
+  const pos = live ? audioEl.currentTime / FRAME_SEC : (U.uTime.value / FRAME_SEC) % n;
+  const fw = filmStrip.children[0].offsetWidth + 2;
+  // keep the frame being exposed near the left third, the strip slides underneath
+  const x = Math.max(0, pos * fw - $('film').clientWidth * 0.33);
+  filmStrip.style.transform = `translateX(${-x}px)`;
+  $('gate').style.left = `${pos * fw - x}px`;
+}
+$('edge').textContent = 'ETCH 1973  ▸  LASERIUM STOCK  ▸  OUT OF MY MIND  ▸  ' + new Date().getFullYear() + '  ▸  ';
 
 // ---------- loop ----------
 let last = performance.now(), lastTouch = -1e9;
@@ -931,6 +1084,7 @@ function frame(now){
   } else if (TRACKS[cur]){ $('fill').style.width = '0'; $('time').textContent = TRACKS[cur].mic ? 'live input' : 'synth'; }
 
   composer.render(dt);
+  if (ac) { maybeShoot(); stripPlayhead(); }
   if (wantShot){ wantShot = false; printShot(); }
   requestAnimationFrame(frame);
 }
@@ -943,4 +1097,4 @@ function start(i = 0){
   playTrack(i);
 }
 $('intro').onclick = () => start(0);
-window.__exposure = { setVersion, versions, hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, composer, renderer, wake };
+window.__exposure = { setUI, setVersion, versions, hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, composer, renderer, wake };
