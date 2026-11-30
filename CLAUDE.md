@@ -26,7 +26,10 @@ Interactive light-and-sound visualizer for Ye's single "OUT OF MY MIND" (surpris
 - See PROMPTS.md step 1 for the rendering rewrite.
 
 ## Look direction
-Make it look like a real long-exposure photograph of moving light: a photo, not a vector drawing. Generic light-painting rendering, our own composition. Do not trace or replicate the album cover or the other visualizer.
+Make it look like a real long-exposure photograph of moving light: a photo, not a vector drawing. Direction changed (Nov 30): the 3D form should match the cover's light work as closely as possible from the default "cover view" angle and still hold up when rotated. Generated in code, never the image file itself. The original artist must be credited visibly (window.CREDIT in index.html; shown on the intro, as a persistent chip, and on developed prints). Still don't copy the other visualizer.
+
+## Audio reactivity
+Whole-song features (bass, mid, high, loudness, kick/snare onsets, spectral centroid), each auto-levelled, drive the whole sculpture together. No per-ring band mapping. Three switchable styles that crossfade: body (cone breathes, broad overlapping low/mid/high zones), waves (kicks run apex→mouth, snares run back), trace (each loop drawn live by a moving head, speed = loudness). Hover makes light lean away from the cursor and flare.
 - WebGL2 (raw or three.js / regl). Render every frame into a half-float (RGBA16F) HDR accumulation buffer with additive blending, then tone map (ACES or filmic) to the screen. This is what stops it clipping and makes overlaps bloom instead of going flat white.
 - Colors from a wavelength-to-RGB conversion (e.g. a CIE 1931 fit, ~620 nm at the bass end to ~450 nm at the treble end), not HSL hue. Real spectral colors are more saturated and the yellow/green band is narrow.
 - Strokes as soft gaussian ribbons (instanced quads or thick line shader), with brightness falling off across the width, not 1px canvas lines.

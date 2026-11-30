@@ -66,6 +66,12 @@ button.on{color:var(--fg);border-color:var(--line)}
 @keyframes fl{0%{opacity:.85}100%{opacity:0}}
 #drop{position:fixed;inset:12px;border:1px dashed var(--dim);border-radius:18px;display:none;align-items:center;justify-content:center;z-index:6;letter-spacing:.3em;text-transform:uppercase;background:rgba(0,0,0,.5)}
 #drop.show{display:flex}
+.react{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.meters{display:grid;grid-template-columns:repeat(4,52px);gap:8px;color:var(--dim)}
+.meters label{display:flex;flex-direction:column;gap:3px;font-size:9px;letter-spacing:.12em}
+.meters i{display:block;height:2px;background:var(--line);overflow:hidden}
+.meters b{display:block;height:100%;background:linear-gradient(90deg,#ff3a1a,#ffc81a,#2fd84a,#2a6bff);transform-origin:left;transform:scaleX(0)}
+.keys{width:100%;text-align:center}
 @media (max-width:640px){.hide-sm{display:none}.ui{padding:14px}.top .group{gap:0}}
 </style>
 </head>
@@ -94,7 +100,16 @@ button.on{color:var(--fg);border-color:var(--line)}
     <div class="track" id="seek"><div class="fill" id="fill"></div></div>
     <div class="time" id="time">0:00 / 0:00</div>
   </div>
-  <div class="dim hide-sm">drag to turn · scroll to zoom · c cover · e exposure · d develop · h hide</div>
+  <div class="react">
+    <div class="group"><span class="dim">react</span><span id="styles" class="group"></span></div>
+    <div class="meters" title="what it's hearing">
+      <label>low<i><b id="m-low"></b></i></label>
+      <label>mid<i><b id="m-mid"></b></i></label>
+      <label>high<i><b id="m-high"></b></i></label>
+      <label>hit<i><b id="m-hit"></b></i></label>
+    </div>
+  </div>
+  <div class="dim hide-sm keys">drag to turn · scroll to zoom · c cover · m react style · e exposure · d develop · h hide</div>
 </div>
 
 <div id="intro">
