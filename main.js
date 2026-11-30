@@ -16,11 +16,10 @@ const C = window.CREDIT || {};
 const artist = (C.artist || '').trim();
 {
   const el = $('credit');
-  el.innerHTML = artist ? `<span>cover light work by</span> ${artist}${C.url ? ' ↗' : ''}` : 'ARTIST NAME MISSING: set window.CREDIT in index.html';
+  el.innerHTML = artist ? `<span>after</span> ${C.work || ''} <span>by</span> ${artist}${C.url ? ' ↗' : ''}` : 'ARTIST NAME MISSING: set window.CREDIT in index.html';
   if (C.url) el.href = C.url; else el.removeAttribute('href');
   if (!artist){ el.classList.add('todo'); console.warn('[exposure] fill in window.CREDIT.artist'); }
-  const who = artist ? (C.url ? `<a href="${C.url}" target="_blank" rel="noopener">${artist}</a>` : artist) : '<span style="color:#ff6a4a">[artist name]</span>';
-  $('introCredit').innerHTML = `The cover of <b>OUT OF MY MIND</b> is a long-exposure photograph of a light work by ${who}.<br>All credit for the original goes to them. This is a fan tribute, not affiliated with Ye or the artist.`;
+  if (C.intro) $('introCredit').innerHTML = C.intro;
 }
 
 // ---------- renderer ----------
@@ -29,8 +28,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 const DPR = Math.min(devicePixelRatio || 1, mobile ? 1.5 : 2);
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = THREE.NoToneMapping; // own tone map below, keeps colour instead of bleaching to white
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
@@ -41,13 +39,12 @@ controls.enablePan = false; controls.minDistance = 1.2; controls.maxDistance = 1
 controls.rotateSpeed = 0.6;
 
 // the angle the cover was shot from: axis horizontal, mouth swung toward the lens
-const COVER = { yaw: 0.62, pitch: 0.04, target: new THREE.Vector3(0.02, 0, 0) };
+const COVER = { yaw: 0.6, pitch: 0.03, target: new THREE.Vector3(0.0, 0, 0) };
 function fitDist(){
-  // the page can load at 0x0 (hidden tab / iframe), keep the math sane
   if (!isFinite(camera.aspect) || camera.aspect <= 0){ camera.aspect = Math.max(innerWidth, 1) / Math.max(innerHeight, 1); camera.updateProjectionMatrix(); }
   const vf = THREE.MathUtils.degToRad(camera.fov) / 2;
   const hf = Math.atan(Math.tan(vf) * camera.aspect);
-  return Math.max(1.32 / Math.tan(vf), 1.5 / Math.tan(hf));
+  return Math.max(1.25 / Math.tan(vf), 1.35 / Math.tan(hf));
 }
 const coverPos = () => {
   const d = fitDist();
@@ -62,167 +59,172 @@ function coverView(instant){
 coverView(true);
 $('coverview').onclick = () => coverView();
 
-// ---------- shared uniforms ----------
-// the music comes in as a handful of whole-song features, not per-ring bands,
-// so the entire sculpture moves as one thing
-const PULSES = 6;
-const fwd = Array.from({ length: PULSES }, () => new THREE.Vector2(-1, 0)); // kicks, apex -> mouth
-const back = Array.from({ length: PULSES }, () => new THREE.Vector2(-1, 0)); // snares, mouth -> apex
+// ---------- sound history ----------
+// the cone is a timeline: what you hear now enters at the red spark and rolls out to the blue mouth.
+// r = loudness, g = bass, b = highs, a = hits
+const HIST = 256;
+const hist = new Uint8Array(HIST * 4);
+const histTex = new THREE.DataTexture(hist, HIST, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+histTex.minFilter = histTex.magFilter = THREE.LinearFilter; histTex.needsUpdate = true;
+
 const U = {
   uTime: { value: 0 }, uPhase: { value: 0 }, uGain: { value: 1 },
   uBass: { value: 0 }, uMid: { value: 0 }, uHigh: { value: 0 }, uLoud: { value: 0 },
-  uKick: { value: 0 }, uSnare: { value: 0 }, uCentroid: { value: 0.4 },
-  uW: { value: new THREE.Vector3(1, 0, 0) }, // style weights: body, waves, trace (crossfades)
+  uKick: { value: 0 }, uSnare: { value: 0 },
+  uHist: { value: histTex }, uSpan: { value: 0.42 },
+  uW: { value: new THREE.Vector3(1, 0, 0) }, // style weights: flow, orbit, glow (they crossfade)
   uHover: { value: new THREE.Vector3(9, 9, 9) }, uHoverAmt: { value: 0 },
-  uFwd: { value: fwd }, uBack: { value: back },
 };
 
 const glslCommon = /* glsl */`
-  uniform float uTime, uPhase, uGain, uBass, uMid, uHigh, uLoud, uKick, uSnare, uCentroid, uHoverAmt;
+  uniform float uTime, uPhase, uGain, uBass, uMid, uHigh, uLoud, uKick, uSnare, uSpan, uHoverAmt;
   uniform vec3 uW, uHover;
-  uniform vec2 uFwd[${PULSES}], uBack[${PULSES}];
+  uniform sampler2D uHist;
   vec3 ramp(float t){
-    vec3 c = vec3(1.0, 0.015, 0.008);
-    c = mix(c, vec3(1.0, 0.04, 0.01), smoothstep(0.02, 0.12, t));
-    c = mix(c, vec3(1.0, 0.28, 0.0),  smoothstep(0.17, 0.24, t));
-    c = mix(c, vec3(1.0, 0.55, 0.02),  smoothstep(0.24, 0.34, t));
-    c = mix(c, vec3(0.95, 0.82, 0.10), smoothstep(0.33, 0.42, t));
-    c = mix(c, vec3(0.20, 0.90, 0.18), smoothstep(0.42, 0.50, t));
-    c = mix(c, vec3(0.06, 0.62, 0.90), smoothstep(0.50, 0.60, t));
-    c = mix(c, vec3(0.08, 0.36, 1.00), smoothstep(0.60, 0.74, t));
-    c = mix(c, vec3(0.10, 0.22, 1.00), smoothstep(0.80, 1.00, t));
+    vec3 c = vec3(1.0, 0.02, 0.01);
+    c = mix(c, vec3(1.0, 0.05, 0.01), smoothstep(0.02, 0.12, t));
+    c = mix(c, vec3(1.0, 0.26, 0.0),  smoothstep(0.17, 0.25, t));
+    c = mix(c, vec3(1.0, 0.52, 0.02), smoothstep(0.25, 0.35, t));
+    c = mix(c, vec3(1.0, 0.78, 0.06), smoothstep(0.35, 0.42, t));
+    c = mix(c, vec3(0.25, 0.95, 0.12), smoothstep(0.42, 0.5, t));
+    c = mix(c, vec3(0.02, 0.75, 0.85), smoothstep(0.5, 0.6, t));
+    c = mix(c, vec3(0.03, 0.42, 1.0),  smoothstep(0.6, 0.72, t));
+    c = mix(c, vec3(0.06, 0.2, 1.0),   smoothstep(0.78, 1.0, t));
     return c;
   }
   float g(float x, float w){ return exp(-x * x / (w * w)); }
-  float waveAt(float t, out float bulge){
-    float s = 0.0; bulge = 0.0;
-    for (int i = 0; i < ${PULSES}; i++){
-      float a = g(t - uFwd[i].x, 0.045) * uFwd[i].y; s += a; bulge += a;
-      float b = g(t - uBack[i].x, 0.03) * uBack[i].y; s += b * 0.8; bulge += b * 0.4;
-    }
-    return s;
-  }
-  float hash(float n){ return fract(sin(n) * 43758.5453); }
+  vec4 histAt(float t){ return texture2D(uHist, vec2(0.002 + clamp(t, 0.0, 1.0) * uSpan, 0.5)); }
   mat3 rotX(float a){ float c = cos(a), s = sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
   mat3 rotY(float a){ float c = cos(a), s = sin(a); return mat3(c,0.,-s, 0.,1.,0., s,0.,c); }
   mat3 rotZ(float a){ float c = cos(a), s = sin(a); return mat3(c,s,0., -s,c,0., 0.,0.,1.); }
 `;
 
-// ---------- the rings ----------
+// ---------- the light ----------
+// every strand is one sweep of the beam through haze, drawn as a soft ribbon (gaussian across, fading along)
+// so it smears like a long exposure instead of reading as a line
 const ringVert = /* glsl */`
   ${glslCommon}
-  attribute float aT, aTh, aKind;
+  attribute vec4 aCR;     // centre xyz, radius
+  attribute vec3 aTilt;   // yaw, roll, curl amount
+  attribute float aT, aTh, aSide, aW, aB;
   attribute vec4 aSeed;
-  varying vec3 vCol;
-  float R(float t){ return 0.95 * pow(t, 0.56) + 0.18 * smoothstep(0.55, 1.0, t); }
+  varying vec3 vCol; varying float vSide;
+  vec3 ringPoint(float th){
+    float r = aCR.w * (1.0 + 0.01 * sin(2.0 * th + aSeed.y * 6.283 + uTime * 0.2));
+    vec3 q = vec3(0.0, cos(th) * r, sin(th) * r);
+    // the curl: one side of the loop folds back toward the apex
+    q.x -= max(aTilt.z, 0.0) * r * (1.0 - cos(th - 0.4)) * 0.9;
+    q = rotY(aTilt.x) * rotZ(aTilt.y) * q;
+    vec3 p = aCR.xyz + q;
+    // hover: light leans away from your finger
+    vec3 dv = p - uHover; float hd = length(dv);
+    float h = exp(-hd * hd * 12.0) * uHoverAmt;
+    return p + (hd > 0.0001 ? dv / hd : vec3(0.0)) * h * 0.08;
+  }
   void main(){
-    float t = aT, th = aTh;
-    float wA = uW.x, wB = uW.y, wC = uW.z;
-    float bulge; float wave = waveAt(t, bulge) * wB;
-    vec3 p, col; float I;
+    float th = aTh;
+    vec3 p = ringPoint(th), p1 = ringPoint(th + 0.03);
+    vec3 tang = normalize(p1 - p + vec3(1e-6));
+    vec3 side = normalize(cross(tang, cameraPosition - p));
+    // the strand swells and thins along its sweep, like smoke
+    float env = 0.5 + 0.5 * sin(th + aSeed.w * 6.283 + uTime * 0.12);
+    env = 0.2 + 0.8 * pow(env, 1.4);
+    float w = aW * (0.6 + 0.7 * env);
+    vSide = aSide;
 
-    // three broad overlapping zones, so lows/mids/highs blend instead of lighting separate rings
-    float zLow = g(t - 0.08, 0.28), zMid = g(t - 0.42, 0.25), zHigh = smoothstep(0.45, 1.0, t);
+    // ---- music ----
+    vec4 hs = histAt(aT);
+    float fil = 1.0 - smoothstep(0.008, 0.02, aW); // thin strands carry the highs, wide ones the bass
+    float flowI = 0.22 + 1.2 * hs.r + mix(0.9 * hs.g, 1.1 * hs.b, fil) + 1.4 * hs.a;
+    float head = uPhase - aT * 3.0; // one sweep that spirals down the whole cone
+    float d = mod(head - th, 6.2832);
+    float orbitI = 0.15 + (0.5 + 1.2 * uLoud) * exp(-d * 1.1) * 2.2 + 0.6 * uKick;
+    float glowI = 0.3 + 0.9 * uLoud + 0.5 * uKick + 0.4 * (uBass * (1.0 - aT) + uHigh * aT);
+    float I = aB * env * (uW.x * flowI + uW.y * orbitI + uW.z * glowI);
 
-    if (aKind < 0.5){
-      float r = R(t) * (0.9 + 0.16 * aSeed.x);
-      // body: the whole cone inhales on the song
-      r *= 1.0 + wA * (0.12 * uBass * zLow + 0.08 * uMid * zMid + 0.1 * uHigh * zHigh + 0.05 * uKick);
-      r *= 1.0 + 0.02 * uLoud * (wB + wC);
-      r *= 1.0 + bulge * 0.13 * wB;
-      // one shared ripple runs through all the loops like cloth, mids drive it
-      float wob = 0.016 + (wA * 0.075 + wB * 0.03) * uMid;
-      r *= 1.0 + wob * sin(2.0 * th + t * 4.0 - uTime * 1.3 + aSeed.y * 0.8) + wob * 0.5 * sin(5.0 * th - t * 7.0 + uTime * 0.9 + aSeed.w * 1.2);
-      vec3 q = vec3(0.0, cos(th) * r, sin(th) * r);
-      float lean = (aSeed.z - 0.5) * 0.22 + smoothstep(0.6, 1.0, t) * (aSeed.w - 0.35) * 0.6;
-      // mids twist the whole thing round its axis, more toward the mouth
-      float twist = wA * uMid * 0.5 * t * sin(uTime * 0.7) + uPhase * 0.05 * wC;
-      q = rotX(twist) * rotY(lean) * rotZ((aSeed.x - 0.5) * 0.25 * t) * q;
-      float x = -0.92 + 1.82 * t + smoothstep(0.55, 1.0, t) * (aSeed.y - 0.5) * 0.25;
-      p = vec3(x, (aSeed.w - 0.5) * 0.05 * t, (aSeed.x - 0.5) * 0.06 * t) + q;
+    vec3 col = ramp(aT);
+    if (aTilt.z < -0.5) col = mix(col, vec3(0.9, 0.9, 1.0), 0.7); // the pale ring
+    float hd = length(p - uHover);
+    I *= 1.0 + exp(-hd * hd * 12.0) * uHoverAmt * 2.5;
 
-      col = ramp(t + (aSeed.w - 0.5) * 0.035);
-      if (aSeed.z < 0.09 && t > 0.38 && t < 0.56) col = mix(col, vec3(0.85, 0.85, 1.0), 0.75);
-      I = 0.55 + 0.8 * g(t - 0.1, 0.09) + 0.55 * g(t - 0.3, 0.12);
-      I *= 1.0 - 0.35 * smoothstep(0.6, 1.0, t);
-      float sweep = pow(0.5 + 0.5 * sin(th + aSeed.y * 6.283 + uTime * 0.2), 1.5);
-      I *= 0.45 + 0.75 * sweep;
-      I *= 0.4 + 0.9 * aSeed.z;
-
-      // body: brightness rides the zones + loudness, highs shimmer the strands
-      float bodyI = 0.35 + 0.35 * uLoud + 0.8 * (uBass * zLow + uMid * zMid + uHigh * zHigh) + 0.9 * uKick;
-      bodyI *= 1.0 + uHigh * zHigh * 1.4 * (hash(aSeed.x * 91.0 + floor(uTime * 24.0)) - 0.35);
-      // waves: dim base so the fronts read, kicks run out, snares run back
-      float waveI = 0.3 + 0.3 * uLoud + wave * 3.5;
-      float spark = pow(max(0.0, sin(th * 9.0 + aSeed.y * 40.0 + uTime * 5.0)), 40.0) * uHigh * 3.0 * zHigh;
-      waveI += spark;
-      // trace: each loop is being drawn right now by a moving head, the song sets its speed
-      float head = uPhase * (0.7 + aSeed.z * 0.8) + aSeed.y * 6.283;
-      float d = mod(head - th, 6.2832);
-      float tail = exp(-d * mix(2.6, 0.7, uMid));
-      float traceI = 0.1 + (0.4 + 1.0 * uLoud) * tail * 1.8 + exp(-d * 40.0) * (1.0 + uHigh * 3.0 + uKick * 2.0);
-      I *= wA * bodyI + wB * waveI + wC * traceI;
-      // the song's brightness (spectral centroid) slides a white-hot band along the cone
-      col = mix(col, vec3(1.0, 0.95, 0.9), 0.35 * uLoud * g(t - uCentroid, 0.12) + wave * 0.35);
-    } else {
-      // the curl at the mouth, folds back over the beam and spins with the song
-      float k = t;
-      float r = (0.16 + 0.2 * k) * (0.92 + 0.16 * aSeed.x) * (1.0 + 0.3 * uHigh + 0.1 * uKick);
-      vec3 q = vec3(cos(th) * r * 0.55, sin(th) * r, 0.0);
-      q = rotY(1.0 + (aSeed.y - 0.5) * 0.5) * rotX(k * 2.4 + uPhase * 0.15 + aSeed.w * 0.3) * q;
-      p = vec3(0.6 + 0.12 * k, -0.07 - 0.04 * k, 0.05) + q + vec3(r * 0.2, 0.0, 0.0);
-      col = mix(vec3(0.15, 0.55, 1.0), vec3(0.12, 0.3, 1.0), k);
-      I = (0.5 + 0.6 * pow(0.5 + 0.5 * sin(th + aSeed.z * 6.283), 2.0)) * (0.5 + 0.6 * aSeed.z);
-      I *= (0.5 + 1.2 * uHigh + 0.3 * uLoud) * 2.0;
-    }
-
-    // hover: light leans away from your finger and flares where you touch it
-    vec3 wp = (modelMatrix * vec4(p, 1.0)).xyz;
-    vec3 dv = wp - uHover; float hd = length(dv);
-    float h = exp(-hd * hd * 14.0) * uHoverAmt;
-    p += (hd > 0.0001 ? dv / hd : vec3(0.0)) * h * 0.09;
-    I *= 1.0 + h * 2.8;
-    col = mix(col, vec3(1.0), h * 0.25);
-
-    vCol = col * I * 0.03 * uGain;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    vCol = col * I * 0.09 * uGain * pow(0.006 / aW, 0.7);
+    gl_Position = projectionMatrix * viewMatrix * vec4(p + side * aSide * w, 1.0);
   }
 `;
-const ringFrag = `varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol, 1.0); }`;
+const ringFrag = `varying vec3 vCol; varying float vSide; void main(){ gl_FragColor = vec4(vCol * exp(-vSide * vSide * 2.6), 1.0); }`;
 
-function buildRings(){
-  const LOOPS = mobile ? 1100 : 2400, SEG = mobile ? 100 : 150, SWIRL = Math.round(LOOPS * 0.07);
-  const n = LOOPS * SEG;
-  const aT = new Float32Array(n), aTh = new Float32Array(n), aKind = new Float32Array(n), aSeed = new Float32Array(n * 4);
-  const idx = new Uint32Array(n * 2);
-  // packed in the orange, looser in the blue, like the photo
-  const density = t => (0.5 + 0.9 * Math.exp(-(((t - 0.3) / 0.13) ** 2)) + 1.0 * Math.exp(-(((t - 0.1) / 0.07) ** 2)) + 0.35 * Math.exp(-(((t - 0.8) / 0.17) ** 2))) / 1.9;
+// layout taken from the cover: solid red bell, packed orange stack, one pale ring,
+// a few green rings, then big loose leaning blue loops with dark gaps, and the curl
+function rng(seed){ return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
+const rand = rng(1973);
+function makeStrands(){
+  const S = [];
+  const add = (n, f) => { for (let i = 0; i < n; i++) S.push(f(i, n)); };
+  const k = mobile ? 0.45 : 1;
+  const bundle = (n, b) => add(Math.round(n * k), () => ({
+    x: b.x + (rand() - 0.5) * (b.dx || 0.02), r: b.r * (1 + (rand() - 0.5) * (b.dr || 0.05)),
+    y: (rand() - 0.5) * (b.dy || 0.02), z: (rand() - 0.5) * (b.dy || 0.02),
+    yaw: b.yaw + (rand() - 0.5) * (b.dt || 0.06), roll: b.roll + (rand() - 0.5) * (b.dt || 0.06), curl: b.curl || 0,
+    t: b.t + (rand() - 0.5) * (b.tt || 0.03), b: b.b || 1,
+  }));
+  // red bell: a continuum, reads solid
+  add(Math.round(260 * k), () => { const u = Math.pow(rand(), 0.8), x = -0.86 + u * 0.32;
+    return { x, r: 0.035 + 0.36 * Math.pow(u, 1.5), y: 0, z: 0, yaw: (rand() - 0.5) * 0.06, roll: (rand() - 0.5) * 0.06, curl: 0, t: 0.02 + u * 0.12, b: 1.8 }; });
+  // orange / amber stack
+  for (let i = 0; i < 7; i++) bundle(42, { x: -0.55 + i * 0.045, r: 0.42 + i * 0.022, t: 0.2 + i * 0.026, yaw: 0.02, roll: 0.03 * (i % 3 - 1), dt: 0.07, b: 1.4 });
+  // yellow
+  for (let i = 0; i < 3; i++) bundle(30, { x: -0.25 + i * 0.05, r: 0.58 + i * 0.02, t: 0.38 + i * 0.015, yaw: 0.03, roll: 0.05, dt: 0.08 });
+  // the pale ring
+  bundle(22, { x: -0.18, r: 0.63, t: 0.44, yaw: -0.08, roll: 0.1, dt: 0.03, curl: -1, b: 0.8 });
+  // green
+  for (let i = 0; i < 4; i++) bundle(26, { x: -0.16 + i * 0.06, r: 0.64 + i * 0.03, t: 0.46 + i * 0.018, yaw: 0.05 * (i - 1.5), roll: 0.08, dt: 0.1 });
+  // cyan
+  for (let i = 0; i < 3; i++) bundle(24, { x: 0.06 + i * 0.07, r: 0.76 + i * 0.03, t: 0.55 + i * 0.03, yaw: 0.1 * (i - 1), roll: 0.12, dt: 0.12 });
+  // big blue loops, leaning, gaps between
+  const blue = [[0.25, 0.86, 0.22, 0.05], [0.33, 0.92, 0.3, -0.18], [0.42, 0.98, 0.36, 0.12], [0.5, 0.95, 0.24, -0.08], [0.58, 1.02, 0.42, 0.2], [0.38, 0.84, 0.15, 0.3], [0.65, 0.9, 0.3, -0.25]];
+  blue.forEach(([x, r, roll, yaw], i) => bundle(30, { x, r: r * 0.9, roll, yaw, t: 0.68 + i * 0.045, dt: 0.06, dr: 0.04, b: 0.9 }));
+  // the curl next to the beam's end
+  bundle(70, { x: 0.62, r: 0.2, t: 0.66, yaw: 0.9, roll: -0.35, curl: 0.9, dt: 0.25, dr: 0.25, dx: 0.06, b: 1.3 });
+  return S;
+}
+
+function buildLight(){
+  const S = makeStrands(), SEG = mobile ? 72 : 120, n = S.length * (SEG + 1) * 2;
+  const aCR = new Float32Array(n * 4), aTilt = new Float32Array(n * 3), aSeed = new Float32Array(n * 4);
+  const aT = new Float32Array(n), aTh = new Float32Array(n), aSide = new Float32Array(n), aW = new Float32Array(n), aB = new Float32Array(n);
+  const idx = new Uint32Array(S.length * SEG * 6);
   let v = 0, ii = 0;
-  for (let l = 0; l < LOOPS; l++){
-    const swirl = l < SWIRL;
-    let t;
-    if (swirl) t = Math.random();
-    else do { t = 0.03 + Math.random() * 0.97; } while (Math.random() > density(t));
-    const s = [Math.random(), Math.random(), Math.random(), Math.random()];
+  for (const s of S){
+    // strand width classes: wide haze, smoke, fine filament
+    const c = rand(), w = c < 0.25 ? 0.045 + rand() * 0.05 : c < 0.7 ? 0.014 + rand() * 0.02 : 0.004 + rand() * 0.004;
+    const seed = [rand(), rand(), rand(), rand()], ph = rand() * Math.PI * 2;
     const base = v;
+    for (let k = 0; k <= SEG; k++) for (const side of [-1, 1]){ // SEG+1 so the seam closes without a jump in angle
+      aCR.set([s.x, s.y, s.z, s.r], v * 4); aTilt.set([s.yaw, s.roll, s.curl], v * 3); aSeed.set(seed, v * 4);
+      aT[v] = Math.min(1, Math.max(0, s.t)); aTh[v] = ph + k / SEG * Math.PI * 2; aSide[v] = side; aW[v] = w; aB[v] = s.b;
+      v++;
+    }
     for (let k = 0; k < SEG; k++){
-      aT[v] = t; aTh[v] = k / SEG * Math.PI * 2; aKind[v] = swirl ? 1 : 0;
-      aSeed.set(s, v * 4);
-      idx[ii++] = base + k; idx[ii++] = base + (k + 1) % SEG; v++;
+      const a = base + k * 2, b = a + 2;
+      idx[ii++] = a; idx[ii++] = a + 1; idx[ii++] = b; idx[ii++] = a + 1; idx[ii++] = b + 1; idx[ii++] = b;
     }
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); // shader builds the real positions
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  geo.setAttribute('aCR', new THREE.BufferAttribute(aCR, 4));
+  geo.setAttribute('aTilt', new THREE.BufferAttribute(aTilt, 3));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(aSeed, 4));
   geo.setAttribute('aT', new THREE.BufferAttribute(aT, 1));
   geo.setAttribute('aTh', new THREE.BufferAttribute(aTh, 1));
-  geo.setAttribute('aKind', new THREE.BufferAttribute(aKind, 1));
-  geo.setAttribute('aSeed', new THREE.BufferAttribute(aSeed, 4));
+  geo.setAttribute('aSide', new THREE.BufferAttribute(aSide, 1));
+  geo.setAttribute('aW', new THREE.BufferAttribute(aW, 1));
+  geo.setAttribute('aB', new THREE.BufferAttribute(aB, 1));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3);
-  const m = new THREE.ShaderMaterial({ uniforms: U, vertexShader: ringVert, fragmentShader: ringFrag, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true });
-  return new THREE.LineSegments(geo, m);
+  const m = new THREE.ShaderMaterial({ uniforms: U, vertexShader: ringVert, fragmentShader: ringFrag, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide });
+  return new THREE.Mesh(geo, m);
 }
-scene.add(buildRings());
+scene.add(buildLight());
 
 // ---------- the beam ----------
 const beamVert = /* glsl */`
@@ -231,12 +233,11 @@ const beamVert = /* glsl */`
   varying vec2 vUV;
   void main(){
     float u = aUV.x;
-    vec3 a = vec3(mix(-1.06, 0.78, u), 0.0, 0.0);
+    vec3 a = vec3(mix(-1.04, 0.66, u), 0.0, 0.0);
     vec3 side = normalize(cross(vec3(1.0, 0.0, 0.0), cameraPosition - a));
-    float w = mix(0.005, 0.03, smoothstep(0.06, 0.3, u)) * (1.0 - 0.6 * smoothstep(0.75, 1.0, u));
-    w *= 1.0 + uBass * 1.4 + uKick * 0.8;
+    float w = mix(0.008, 0.045, smoothstep(0.08, 0.35, u)) * (1.0 - 0.55 * smoothstep(0.7, 1.0, u));
     vUV = aUV;
-    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(a + side * aUV.y * w, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(a + side * aUV.y * w, 1.0);
   }
 `;
 const beamFrag = /* glsl */`
@@ -244,17 +245,16 @@ const beamFrag = /* glsl */`
   varying vec2 vUV;
   void main(){
     float u = vUV.x, v = vUV.y;
-    float core = exp(-v * v * 40.0), glow = exp(-v * v * 5.0) * 0.12;
-    vec3 c = mix(vec3(1.0, 0.1, 0.03), vec3(1.0, 0.55, 0.2), smoothstep(0.05, 0.16, u));
-    c = mix(c, vec3(1.0, 0.95, 0.85), smoothstep(0.16, 0.32, u));
-    c = mix(c, vec3(0.75, 0.85, 1.0), smoothstep(0.6, 0.8, u));
-    c = mix(c, vec3(0.3, 0.55, 1.0), smoothstep(0.8, 1.0, u));
-    float hot = mix(0.42, uCentroid, 0.5 * uLoud);
-    float prof = mix(0.35, 1.0, smoothstep(0.05, 0.18, u)) * (1.0 + 0.6 * g(u - hot, 0.16));
-    float fade = smoothstep(0.0, 0.01, u) * (1.0 - smoothstep(0.8, 1.0, u));
-    float flick = 0.92 + 0.08 * sin(uTime * 23.0 + u * 40.0) + uSnare * 0.4 * sin(uTime * 60.0 + u * 90.0);
-    float bulge; float wave = waveAt(u * 0.9, bulge) * uW.y;
-    float I = (core * 3.0 + glow) * prof * fade * flick * (0.6 + uLoud * 0.7 + uKick * 1.6 + wave * 2.0);
+    float core = exp(-v * v * 9.0), glow = exp(-v * v * 1.6) * 0.25;
+    vec3 c = mix(vec3(1.0, 0.08, 0.02), vec3(1.0, 0.45, 0.06), smoothstep(0.06, 0.2, u));
+    c = mix(c, vec3(1.0, 0.85, 0.5), smoothstep(0.2, 0.4, u));
+    c = mix(c, vec3(1.0, 0.97, 0.9), smoothstep(0.45, 0.65, u));
+    c = mix(c, vec3(0.5, 0.75, 1.0), smoothstep(0.75, 1.0, u));
+    float fade = smoothstep(0.0, 0.015, u) * (1.0 - smoothstep(0.78, 1.0, u));
+    float prof = mix(0.4, 1.0, smoothstep(0.06, 0.25, u));
+    vec4 hs = histAt(u * 0.85);
+    float music = uW.x * (0.5 + 1.3 * hs.r + 1.5 * hs.a) + uW.y * (0.6 + 0.8 * uLoud + 1.2 * uKick) + uW.z * (0.5 + 0.9 * uLoud + 1.2 * uKick);
+    float I = (core * 2.2 + glow) * prof * fade * music;
     gl_FragColor = vec4(c * I * uGain, 1.0);
   }
 `;
@@ -271,14 +271,14 @@ function buildBeam(){
 }
 scene.add(buildBeam());
 
-// the red spark off the tip, it's the kick
+// the red spark off the tip
 {
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1.08, 0, 0]), 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1.06, 0, 0]), 3));
   const m = new THREE.ShaderMaterial({
     uniforms: { ...U, uSize: { value: 30 * DPR } },
-    vertexShader: `uniform float uSize, uKick; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = uSize * (3.0 + uKick * 2.0) / -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uKick, uLoud, uGain; void main(){ float d = length(gl_PointCoord - 0.5); float I = exp(-d * d * 60.0) * 4.0 + exp(-d * d * 12.0) * 0.4; gl_FragColor = vec4(vec3(1.0, 0.12, 0.05) * I * (0.8 + uLoud + uKick * 2.0) * uGain, 1.0); }`,
+    vertexShader: `uniform float uSize, uKick; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = uSize * (3.0 + uKick * 1.5) / -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uKick, uLoud, uGain; void main(){ float d = length(gl_PointCoord - 0.5); float I = exp(-d * d * 40.0) * 2.0 + exp(-d * d * 10.0) * 0.3; gl_FragColor = vec4(vec3(1.0, 0.1, 0.04) * I * (0.8 + uLoud + uKick * 1.5) * uGain, 1.0); }`,
     blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true,
   });
   scene.add(new THREE.Points(geo, m));
@@ -288,22 +288,39 @@ scene.add(buildBeam());
 const composer = new EffectComposer(renderer);
 composer.setPixelRatio(DPR);
 composer.addPass(new RenderPass(scene, camera));
-const after = new AfterimagePass(0.6);
+const after = new AfterimagePass(0.55);
 composer.addPass(after);
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.35, 0.4);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.4, 0.25);
 composer.addPass(bloom);
+// hue-preserving tone map: squeeze the brightest channel and keep the ratios, so stacked
+// light stays saturated orange/blue. only the real hot spots bleach toward white, like film
+const tone = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uExposure: { value: 1.0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uExposure; varying vec2 vUv;
+    void main(){
+      vec3 c = max(texture2D(tDiffuse, vUv).rgb * uExposure, 0.0);
+      float m = max(max(c.r, c.g), c.b);
+      float tm = 1.0 - exp(-1.3 * m);
+      vec3 o = m > 1e-5 ? c * (tm / m) : c;
+      o = mix(o, vec3(tm), clamp((m - 2.2) * 0.12, 0.0, 0.55));
+      gl_FragColor = vec4(o, 1.0);
+    }`,
+});
+composer.addPass(tone);
 composer.addPass(new OutputPass());
 const film = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 0.035 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 0.04 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float uTime, uGrain; varying vec2 vUv;
     void main(){
       vec2 c = vUv - 0.5; float d = dot(c, c);
-      vec2 off = c * d * 0.018;
+      vec2 off = c * d * 0.02;
       vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
       float n = fract(sin(dot(vUv * 913.0 + fract(uTime) * 71.0, vec2(12.9898, 78.233))) * 43758.5453);
-      col += (n - 0.5) * uGrain * (0.4 + 0.6 * (1.0 - dot(col, vec3(0.33))));
+      col += (n - 0.5) * uGrain * (0.5 + 0.5 * (1.0 - dot(col, vec3(0.33))));
       col *= 1.0 - d * 0.8;
       gl_FragColor = vec4(max(col, 0.0), 1.0);
     }`,
@@ -314,7 +331,6 @@ addEventListener('resize', () => {
   if (!innerWidth || !innerHeight) return;
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-  bloom.setSize(innerWidth, innerHeight);
   if (!isFinite(camera.position.x)) coverView(true);
 });
 
@@ -327,19 +343,18 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerleave', () => { hoverOn = false; });
 function updateHover(){
-  // plane through the axis, facing the camera
   plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), controls.target);
   ray.setFromCamera(ndc, camera);
-  if (ray.ray.intersectPlane(plane, hit)) U.uHover.value.lerp(hit, 0.35);
+  if (ray.ray.intersectPlane(plane, hit)) U.uHover.value.lerp(hit, 0.3);
   const want = hoverOn && performance.now() - lastMove < 2500 ? 1 : 0;
   U.uHoverAmt.value += (want - U.uHoverAmt.value) * 0.08;
 }
 
 // ---------- reactivity styles ----------
 const STYLES = [
-  { key: 'body', label: 'body', tip: 'the whole cone breathes: bass swells the red, mids ripple the middle, highs flare the blue' },
-  { key: 'waves', label: 'waves', tip: 'kicks fire light out from the apex, snares fire it back from the mouth' },
-  { key: 'trace', label: 'trace', tip: 'every loop is being drawn live, like the long exposure itself. louder = faster' },
+  { label: 'flow', tip: 'the cone is a timeline: every sound enters at the red spark and rolls out to the blue' },
+  { label: 'orbit', tip: 'one sweep of light spirals down the whole cone, the song sets its speed' },
+  { label: 'glow', tip: 'the photo stays still and just breathes with the song' },
 ];
 let style = 0;
 const wTarget = new THREE.Vector3(1, 0, 0);
@@ -401,7 +416,7 @@ async function playTrack(i){
 }
 
 function startDemo(){
-  // little track with a real arrangement (kick, snare, hats, bass, pad, lead) so every feature gets exercised
+  // tiny arrangement (kick, snare, hats, bass, pad, lead) so every feature gets exercised
   const o = ac.createGain(); o.gain.value = 0.8; o.connect(an);
   const nodes = [];
   const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400; lp.Q.value = 6;
@@ -422,14 +437,14 @@ function startDemo(){
   const BL = [55, 55, 65.4, 49], LD = [880, 987.8, 1318.5, 1174.7, 987.8, 880, 784, 659.3];
   const timer = setInterval(() => {
     while (next < ac.currentTime + 0.25){
-      const bar = Math.floor(step / 8), beat = step % 8, half = beat / 2;
-      const section = Math.floor(bar / 4) % 4; // 0 intro, 1 groove, 2 full w lead, 3 breakdown
+      const bar = Math.floor(step / 8), beat = step % 8;
+      const section = Math.floor(bar / 4) % 4; // intro, groove, full w lead, breakdown
       if (section !== 3 && beat % 2 === 0) kick(next);
       if (section >= 1 && section !== 3 && beat % 4 === 2) snare(next);
       if (section >= 1) hat(next, beat % 2 ? 0.25 : 0.12);
       if (section >= 1 && beat % 2 === 0) bassNote(next, BL[bar % 4]);
-      if (section === 2 || section === 3) lead(next, LD[(step + bar) % 8]);
-      next += BEAT / 2; step++; void half;
+      if (section >= 2) lead(next, LD[(step + bar) % 8]);
+      next += BEAT / 2; step++;
     }
   }, 50);
   demo = { nodes, out: o, timer };
@@ -469,11 +484,10 @@ addEventListener('drop', e => {
 });
 
 // ---------- analysis: whole-song features ----------
-// each feature auto-levels against its own recent floor/peak, so quiet intros and loud drops both read
-function feature(name, atk, rel){ return { name, raw: 0, prev: 0, floor: 0.2, peak: 0.6, v: 0, atk, rel, flux: 0 }; }
-const F = { bass: feature('bass', 0.6, 0.14), mid: feature('mid', 0.4, 0.1), high: feature('high', 0.55, 0.18), loud: feature('loud', 0.3, 0.06), snr: feature('snr', 0.6, 0.2) };
-const pulsesF = [], pulsesB = [];
-let lastKick = 0, lastSnare = 0, kickEnv = 0, snareEnv = 0, centroid = 0.4, playing = false;
+// each one auto-levels against its own recent floor/peak, so quiet intros and loud drops both read
+function feature(atk, rel){ return { raw: 0, prev: 0, floor: 0.2, peak: 0.6, v: 0, atk, rel, flux: 0 }; }
+const F = { bass: feature(0.6, 0.14), mid: feature(0.4, 0.1), high: feature(0.55, 0.18), loud: feature(0.3, 0.06), snr: feature(0.6, 0.2) };
+let lastKick = 0, lastSnare = 0, kickEnv = 0, snareEnv = 0, playing = false;
 function avgHz(lo, hi){
   const hz = ac.sampleRate / an.fftSize; const a = Math.max(1, Math.floor(lo / hz)), b = Math.max(a + 1, Math.ceil(hi / hz));
   let s = 0; for (let k = a; k < b; k++) s += freq[k]; return s / (b - a) / 255;
@@ -497,39 +511,29 @@ function readAudio(dt){
     level(F.high, avgHz(3500, 12000));
     level(F.loud, avgHz(40, 10000));
     const dS = level(F.snr, avgHz(1500, 5000));
-    // spectral centroid on a log scale, 60hz..8khz -> 0..1
-    const hz = ac.sampleRate / an.fftSize; let num = 0, den = 0;
-    for (let k = 2; k < freq.length; k += 2){ const m = freq[k]; num += m * Math.log(k * hz); den += m; }
-    if (den > 0) centroid += (((num / den) - Math.log(60)) / (Math.log(8000) - Math.log(60)) - centroid) * 0.08;
-    // onsets: a jump in a band well above its usual jitter
-    if (dB > F.bass.flux * 3 + 0.03 && F.bass.v > 0.45 && now - lastKick > 200){ kickHit = true; lastKick = now; kickEnv = 1; pulsesF.push({ t: 0, a: 0.6 + 0.4 * F.bass.v }); }
-    if (dS > F.snr.flux * 3 + 0.03 && F.snr.v > 0.5 && now - lastSnare > 160){ lastSnare = now; snareEnv = 1; pulsesB.push({ t: 1, a: 0.5 + 0.5 * F.snr.v }); }
+    if (dB > F.bass.flux * 3 + 0.03 && F.bass.v > 0.45 && now - lastKick > 200){ kickHit = true; lastKick = now; kickEnv = 1; }
+    if (dS > F.snr.flux * 3 + 0.03 && F.snr.v > 0.5 && now - lastSnare > 160){ lastSnare = now; snareEnv = 1; }
     playing = F.loud.raw > 0.05;
   } else { for (const k in F) F[k].v *= 0.94; playing = false; }
 
   kickEnv *= Math.exp(-dt * 7); snareEnv *= Math.exp(-dt * 9);
-  const T = U.uTime.value;
-  // with nothing playing it idles gently so the page still looks like the cover
-  const idle = playing ? 0 : 1;
+  const T = U.uTime.value, idle = playing ? 0 : 1;
   const amb = k => 0.18 + 0.1 * Math.sin(T * 0.6 + k);
   U.uBass.value = F.bass.v * (1 - idle) + amb(0) * idle * 0.6;
   U.uMid.value = F.mid.v * (1 - idle) + amb(2) * idle * 0.6;
   U.uHigh.value = F.high.v * (1 - idle) + amb(4) * idle * 0.4;
   U.uLoud.value = F.loud.v * (1 - idle) + amb(1) * idle;
   U.uKick.value = kickEnv; U.uSnare.value = snareEnv;
-  U.uCentroid.value = Math.min(0.95, Math.max(0.05, centroid));
-  U.uPhase.value += dt * (0.5 + 3.2 * U.uLoud.value) + (kickHit ? 0.5 : 0);
+  U.uPhase.value += dt * (0.6 + 3.0 * U.uLoud.value) + (kickHit ? 0.4 : 0);
 
-  for (let j = pulsesF.length - 1; j >= 0; j--){ pulsesF[j].t += dt * 1.0; if (pulsesF[j].t > 1.15) pulsesF.splice(j, 1); }
-  for (let j = pulsesB.length - 1; j >= 0; j--){ pulsesB[j].t -= dt * 1.4; if (pulsesB[j].t < -0.1) pulsesB.splice(j, 1); }
-  for (let j = 0; j < PULSES; j++){
-    const p = pulsesF[pulsesF.length - 1 - j]; fwd[j].set(p ? p.t : -1, p ? p.a * (1 - p.t * 0.5) : 0);
-    const q = pulsesB[pulsesB.length - 1 - j]; back[j].set(q ? q.t : -1, q ? q.a * (0.5 + q.t * 0.5) : 0);
-  }
+  // push this moment into the timeline
+  hist.copyWithin(4, 0, (HIST - 1) * 4);
+  hist[0] = U.uLoud.value * 255; hist[1] = U.uBass.value * 255; hist[2] = U.uHigh.value * 255;
+  hist[3] = Math.min(1, Math.max(kickEnv, snareEnv * 0.8)) * 255;
+  histTex.needsUpdate = true;
   meters();
 }
 
-// little meters so you can see what it's hearing
 const mEls = ['low', 'mid', 'high', 'hit'].map(k => $('m-' + k));
 function meters(){
   const vals = [U.uBass.value, U.uMid.value, U.uHigh.value, Math.max(U.uKick.value, U.uSnare.value)];
@@ -539,12 +543,12 @@ function meters(){
 // ---------- modes ----------
 let mode = 'live', expStart = performance.now();
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
-function updateDamp(){ after.uniforms.damp.value = mode === 'exposure' ? 0.997 : (style === 2 ? 0.86 : 0.6); }
+function updateDamp(){ after.uniforms.damp.value = mode === 'exposure' ? 0.997 : (style === 1 ? 0.85 : 0.55); }
 function setMode(m){
   mode = m;
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   updateDamp();
-  U.uGain.value = m === 'exposure' ? 0.55 : 1;
+  U.uGain.value = m === 'exposure' ? 0.6 : 1;
   if (m === 'exposure'){ expStart = performance.now(); toast('shutter open. let the song play, then develop'); }
 }
 addEventListener('keydown', e => {
@@ -571,7 +575,7 @@ function printShot(){
   const secs = Math.round((performance.now() - expStart) / 1000);
   const tr = TRACKS[cur] ? TRACKS[cur].name : '';
   c2.fillText(`OUT OF MY MIND${tr ? '  ·  ' + tr.toUpperCase() : ''}`, pad, ex.height - pad - 16 * s);
-  c2.fillText(artist ? `after the light work by ${artist}` : 'after the cover light work', pad, ex.height - pad);
+  c2.fillText(artist ? `after ${C.work || 'the light work'} by ${artist}` : 'after the original light work', pad, ex.height - pad);
   c2.textAlign = 'right';
   c2.fillText(`${mode === 'exposure' ? 'EXPOSURE ' + fmt(secs) : 'LIVE FRAME'}  ·  ${new Date().toLocaleDateString()}`, ex.width - pad, ex.height - pad);
   $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
@@ -586,7 +590,7 @@ controls.addEventListener('end', () => { lastTouch = performance.now(); });
 function frame(now){
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   U.uTime.value += dt; film.uniforms.uTime.value = U.uTime.value;
-  U.uW.value.lerp(wTarget, 1 - Math.exp(-dt * 4)); // styles crossfade instead of cutting
+  U.uW.value.lerp(wTarget, 1 - Math.exp(-dt * 4));
   readAudio(dt);
 
   if (fly){
@@ -596,7 +600,7 @@ function frame(now){
     controls.target.lerp(COVER.target, k);
     if (fly.t >= 1) fly = null;
   } else if (now - lastTouch > 6000 && mode === 'live'){
-    const want = coverPos().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(U.uTime.value * 0.15) * 0.06);
+    const want = coverPos().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(U.uTime.value * 0.15) * 0.05);
     camera.position.lerp(want, now - lastTouch < 9000 ? 0.01 : 0.04);
   }
   controls.update();
@@ -613,7 +617,6 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 
-// ---------- start ----------
 function start(i = 0){
   if (ac) return;
   $('intro').classList.add('gone');
@@ -621,4 +624,4 @@ function start(i = 0){
   playTrack(i);
 }
 $('intro').onclick = () => start(0);
-window.__exposure = { camera, controls, coverView, U, setMode, setStyle, bloom, after, F };
+window.__exposure = { camera, controls, coverView, U, setMode, setStyle, bloom, after, tone, F };
