@@ -36,12 +36,12 @@ controls.enablePan = false; controls.minDistance = 1.2; controls.maxDistance = 1
 controls.rotateSpeed = 0.6;
 
 // the angle the cover was shot from: axis horizontal, mouth swung toward the lens
-const COVER = { yaw: 0.6, pitch: 0.03, target: new THREE.Vector3(0.0, 0, 0) };
+const COVER = { yaw: 0.5, pitch: 0.03, target: new THREE.Vector3(0.0, 0, 0) };
 function fitDist(){
   if (!isFinite(camera.aspect) || camera.aspect <= 0){ camera.aspect = Math.max(innerWidth, 1) / Math.max(innerHeight, 1); camera.updateProjectionMatrix(); }
   const vf = THREE.MathUtils.degToRad(camera.fov) / 2;
   const hf = Math.atan(Math.tan(vf) * camera.aspect);
-  return Math.max(1.25 / Math.tan(vf), 1.35 / Math.tan(hf));
+  return Math.max(1.05 / Math.tan(vf), 1.3 / Math.tan(hf));
 }
 const coverPos = () => {
   const d = fitDist();
@@ -64,17 +64,12 @@ histTex.minFilter = histTex.magFilter = THREE.LinearFilter; histTex.needsUpdate 
 
 // ---------- shared uniforms ----------
 const NB = 6, NCURL = 2, NBT = NB + NCURL, PULSES = 6;
-const beamU = Array.from({ length: NBT }, () => new THREE.Vector3(0, 0, 0)); // s at frame start, s now, boost
-const fwd = Array.from({ length: PULSES }, () => new THREE.Vector2(-1, 0));
-const back = Array.from({ length: PULSES }, () => new THREE.Vector2(-1, 0));
 const U = {
   uTime: { value: 0 }, uGain: { value: 1 },
   uBass: { value: 0 }, uMid: { value: 0 }, uHigh: { value: 0 }, uLoud: { value: 0 },
   uKick: { value: 0 }, uSnare: { value: 0 }, uCent: { value: 0.4 },
   uHist: { value: histTex }, uSpan: { value: 0.42 },
   uHover: { value: new THREE.Vector3(9, 9, 9) }, uHoverAmt: { value: 0 },
-  uRot0: { value: 0 }, uRot1: { value: 0 }, uBeams: { value: beamU },
-  uFwd: { value: fwd }, uBack: { value: back },
   uK: { value: 0 }, uPx: { value: DPR }, uHaze: { value: 0.3 }, uPower: { value: 0.35 },
 };
 
@@ -116,20 +111,30 @@ const glslCommon = /* glsl */`
 // spot travelled since the last frame into an HDR buffer that decays like a
 // shutter. brightness ends up proportional to dwell time, like real light.
 // =====================================================================
-const SAMPLES = mobile ? 2000 : 6000, HAZE_SAMPLES = mobile ? 200 : 500;
+// ---------- the light's memory ----------
+// every frame we write down what the scanner was doing (beam angle, where each beam was on the cone,
+// how loud it was). each frame then redraws ALL the light from the last few seconds out of that record,
+// from wherever the camera is now. so the exposure lives in 3d: turn it and nothing resets.
+const HN = 2048, HW = 6; // rows = frames (~34s at 60fps), 6 rgba texels per row
+const hdata = new Float32Array(HN * HW * 4);
+const hTex = new THREE.DataTexture(hdata, HW, HN, THREE.RGBAFormat, THREE.FloatType);
+hTex.minFilter = hTex.magFilter = THREE.NearestFilter; hTex.needsUpdate = true;
+let head = 0;
+U.uHF = { value: hTex }; U.uHead = { value: 0 }; U.uFps = { value: 60 }; U.uTau = { value: 2.6 }; U.uWin = { value: 6 };
+
+const SAMPLES = mobile ? 3000 : 10000, HAZE_SAMPLES = mobile ? 250 : 800;
 const laserVert = /* glsl */`
   ${glslCommon}
   #define NB ${NB}
-  uniform float uRot0, uRot1, uK, uPx, uHaze, uLayer, uN;
-  uniform vec3 uBeams[${NBT}];
-  uniform vec2 uFwd[${PULSES}], uBack[${PULSES}];
+  uniform float uK, uPx, uHaze, uLayer, uN, uHead, uFps, uTau, uWin;
+  uniform sampler2D uHF;
   uniform vec4 uWake[8];
   uniform vec3 uView;
   attribute float aBeam, aI;
   attribute vec2 aRnd;
   varying vec3 vCol;
-  // the room is full of drifting smoke. it decides how much light scatters toward
-  // the lens at each point, and it nudges the beam paths so nothing is a clean circle
+  vec4 H(float row, float col){ return texture2D(uHF, vec2((col + 0.5) / ${HW}.0, (row + 0.5) / ${HN}.0)); }
+  float pick(vec4 v, int c){ return c == 0 ? v.x : (c == 1 ? v.y : (c == 2 ? v.z : v.w)); }
   float n3(vec3 p){
     vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     float n = i.x + i.y * 57.0 + i.z * 113.0;
@@ -137,6 +142,7 @@ const laserVert = /* glsl */`
                mix(mix(hash(n + 113.0), hash(n + 114.0), f.x), mix(hash(n + 170.0), hash(n + 171.0), f.x), f.y), f.z);
   }
   float fbm(vec3 p){ return 0.5 * n3(p) + 0.25 * n3(p * 2.03 + 1.7) + 0.125 * n3(p * 4.01 + 3.1); }
+  // beam time -> place on the cone. it lingers in the bell and the orange, like the photo
   float warp(float u){
     if (u < 0.24) return u / 0.24 * 0.2;
     if (u < 0.62) return 0.2 + (u - 0.24) / 0.38 * 0.25;
@@ -145,22 +151,33 @@ const laserVert = /* glsl */`
   }
   void main(){
     int b = int(aBeam + 0.5);
-    float f = aI + fract(aRnd.x + uTime * 7.31) / uN; // new spot every frame, the shutter smooths it
-    vec3 st = uBeams[b];
-    float rot = mix(uRot0, uRot1, f) * (1.0 + aBeam * 0.071) + aBeam * 1.7;
+    // pick a moment in the past. exponential, so every moment of the shutter gets the same light
+    float u = clamp(aI + fract(aRnd.x + uTime * 7.31) / uN, 0.0, 0.9999);
+    float age = -uTau * log(1.0 - u * (1.0 - exp(-uWin / uTau)));
+    float af = age * uFps, k0 = floor(af), fr = af - k0;
+    float r0 = mod(uHead - k0 + ${HN}.0, ${HN}.0), r1 = mod(uHead - k0 - 1.0 + ${HN}.0, ${HN}.0);
+    vec4 g0 = H(r0, 0.0), g1 = H(r1, 0.0); // rot, loud, kick, snare
+    vec4 m0 = H(r0, 1.0);                  // high, mid, bass, centroid
+    float loud = g0.y, kick = g0.z, snare = g0.w, high = m0.x, mid = m0.y, bass = m0.z, cent = m0.w;
+    float rot = mix(g0.x, g1.x, fr) * (1.0 + aBeam * 0.071) + aBeam * 1.7;
+    float col4 = floor(aBeam / 4.0); int c = b - int(col4) * 4;
+    float sa = pick(H(r0, 2.0 + col4), c), sb = pick(H(r1, 2.0 + col4), c);
+    float sU = (sa - sb > 0.2) ? sa - fr * 0.008 : mix(sa, sb, fr); // a kick restart is a jump, don't draw across it
+    float boost = pick(H(r0, 4.0 + col4), c);
+
     vec3 p, col; float s, I = 1.0, loose;
     if (b < NB){
-      s = warp(clamp(mix(st.x, st.y, f), 0.0, 1.0));
-      float x = -0.86 + 1.5 * s;
-      float R = 0.035 + 0.36 * pow(min(s / 0.2, 1.0), 1.5) + 0.22 * smoothstep(0.18, 0.45, s) + 0.15 * smoothstep(0.45, 0.65, s) + 0.14 * smoothstep(0.65, 1.0, s);
-      // ropes: every pass lands inside one of a few bundles, so fibres pack into thick strands with gaps between
+      s = warp(fract(sU));
+      float x = -0.86 + 1.7 * s;
+      float R = 0.035 + 0.3 * pow(min(s / 0.2, 1.0), 1.4) + 0.16 * smoothstep(0.18, 0.45, s) + 0.12 * smoothstep(0.45, 0.65, s) + 0.22 * smoothstep(0.62, 1.0, s);
+      // ropes: every pass lands inside one of a few bundles, so fibres pack into strands with gaps between
       float pass = rot / 6.2832;
       float bid = floor(pass / 16.0) + aBeam * 31.0;
       float bundle = (hash(bid) - 0.5) * 0.16 + 0.03 * sin(pass * 0.011 + aBeam);
       float fibre = (hash(floor(pass) + aBeam * 7.0) - 0.5) * 0.007;
       float bell = 1.0 - smoothstep(0.14, 0.22, s);
       R *= 1.0 + (bundle + fibre) * (1.0 - 0.8 * bell);
-      R *= 1.0 - bell * 0.55 * hash(floor(pass) * 1.7 + aBeam); // the bell is a solid shape, not a shell
+      R *= 1.0 - bell * 0.55 * hash(floor(pass) * 1.7 + aBeam); // the bell is solid, not a shell
       R *= 1.0 - 0.38 * smoothstep(0.12, 0.25, s) * (1.0 - smoothstep(0.42, 0.55, s)) * (0.5 + 0.5 * sin(rot * 0.0043 + aBeam * 2.3));
       float x2 = (hash(bid + 3.1) - 0.5) * 0.05;
       float blue = smoothstep(0.55, 1.0, s);
@@ -169,42 +186,39 @@ const laserVert = /* glsl */`
       vec3 q = vec3(0.0, cos(rot) * R, sin(rot) * R);
       p = vec3(x + x2, 0.0, 0.0) + rotY(yaw) * rotZ(roll) * q;
       col = ramp(s);
-      float wave = 0.0;
-      for (int i = 0; i < ${PULSES}; i++){ wave += uFwd[i].y * g(s - uFwd[i].x, 0.05); wave += uBack[i].y * g(s - uBack[i].x, 0.035) * 0.7; }
-      I = (0.45 + 0.5 * uLoud) * (1.0 + 1.4 * st.z) + wave * 1.8;
-      I *= 1.0 + 0.9 * uMid * g(s - uCent, 0.14);
-      I *= 1.0 + 0.8 * (1.0 - smoothstep(0.1, 0.22, s));
-      I *= 1.0 + 1.3 * g(s - 0.32, 0.1) + 0.6 * g(s - 0.48, 0.06) + 0.9 * smoothstep(0.6, 0.9, s); // bright orange body, green ring, punchy blue loops
+      // power at the moment this light was laid down. a kick restarted this beam at the spark with a boost,
+      // so the wave you see rolling out is literally that beam's fresh pass
+      I = (0.45 + 0.5 * loud) * (1.0 + 1.6 * boost);
+      I *= 1.0 + 0.9 * mid * g(s - cent, 0.14);
+      I *= 1.0 + 0.8 * bell;
+      I *= 1.0 + 1.3 * g(s - 0.32, 0.1) + 0.6 * g(s - 0.48, 0.06) + 0.9 * smoothstep(0.6, 0.9, s);
       float gl = hash(floor(aI * uN) + aBeam * 917.0 + floor(uTime * 24.0));
-      I *= 1.0 + blue * uHigh * (step(0.985, gl) * 6.0 + (gl - 0.5) * 0.5);
-      // the scanner blanks in and out, so you get swirling arcs rather than full rings
+      I *= 1.0 + blue * high * (step(0.985, gl) * 6.0 + (gl - 0.5) * 0.5);
       float bl = fbm(vec3(cos(rot) * 1.3, sin(rot) * 1.3, rot * 0.0025 + aBeam * 7.0));
       I *= (0.55 + 0.45 * smoothstep(0.18, 0.5, bl)) * 1.2;
       loose = 0.015 + 0.05 * blue;
     } else {
+      // the curl: a teardrop loop that leaves the beam's tip, sweeps down-left and folds back
       float k = float(b - NB);
       s = 0.66;
-      // the curl: a teardrop loop that leaves the beam's tip, sweeps down-left and folds back,
-      // laid out in the cover camera's picture plane with a little depth so it still turns in 3D
       float th = rot * 0.5;
       float cb = hash(floor(rot / 6.2832 / 9.0) + k * 13.0) - 0.5;
-      float L = (0.36 + 0.06 * k + cb * 0.06) * (1.0 + 0.15 * uHigh), W = 0.2 + 0.04 * k + cb * 0.04;
+      float L = (0.32 + 0.05 * k + cb * 0.05) * (1.0 + 0.15 * high), W = 0.17 + 0.035 * k + cb * 0.035;
       float a = -L * (1.0 - cos(th)) * 0.5, bb = W * sin(th) * (0.35 + 0.65 * (1.0 - cos(th)) * 0.5);
       float phi = 0.42 + cb * 0.12;
       vec2 sc = vec2(a * cos(phi) - bb * sin(phi), a * sin(phi) + bb * cos(phi));
-      vec3 right = vec3(0.825, 0.0, -0.565), fwd = vec3(-0.565, 0.0, -0.825);
-      p = vec3(0.66, 0.0, 0.0) + right * sc.x + vec3(0.0, sc.y, 0.0) + fwd * (0.08 * sin(th) + cb * 0.05);
+      vec3 right = vec3(0.877, 0.0, -0.479), fwd = vec3(-0.479, 0.0, -0.877);
+      p = vec3(0.66, 0.0, 0.0) + right * sc.x + vec3(0.0, sc.y, 0.0) + fwd * (0.07 * sin(th) + cb * 0.05);
       col = mix(vec3(0.1, 0.55, 1.0), vec3(0.08, 0.3, 1.0), k);
-      I = (0.4 + 0.7 * uLoud + 1.4 * uHigh) * 0.5;
-      loose = 0.06;
+      I = (0.4 + 0.7 * loud + 1.4 * high) * 0.5;
+      loose = 0.05;
     }
-    // smoke drifts the paths around a little
+    // smoke drifts the paths a little
     vec3 t1 = vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05);
     vec3 sp = p * 1.6 + t1;
-    p += (vec3(fbm(sp), fbm(sp + vec3(5.2, 1.3, 2.1)), fbm(sp + vec3(1.7, 9.2, 3.3))) - 0.44) * loose * (1.0 + 0.8 * uBass);
+    p += (vec3(fbm(sp), fbm(sp + vec3(5.2, 1.3, 2.1)), fbm(sp + vec3(1.7, 9.2, 3.3))) - 0.44) * loose * (1.0 + 0.8 * bass);
     float dens = fbm(p * 2.4 + t1 * 1.3);
-
-    // your hand through the smoke: light swirls away and thins out, then drifts back
+    // your hand through the smoke: light swirls away and thins, then drifts back
     vec3 disp = vec3(0.0); float hs = 0.0;
     for (int i = 0; i < 8; i++){
       vec3 dv = p - uWake[i].xyz; float h = exp(-dot(dv, dv) * 14.0) * uWake[i].w;
@@ -212,13 +226,8 @@ const laserVert = /* glsl */`
       disp += (dn * 0.07 + cross(dn, uView) * 0.1) * h; hs += h;
     }
     p += disp;
-
-    if (uLayer < 0.5){
-      I *= (0.7 + 0.7 * dens) * max(0.15, 1.0 - 0.75 * hs) * (1.0 + 0.5 * uKick);
-    } else {
-      // scattered light: what the haze glows with around the beams. kicks flash it like a strobe in fog
-      I *= dens * 0.5 * (1.0 + 1.3 * hs) * (uHaze + 2.2 * uKick + 0.8 * uSnare);
-    }
+    if (uLayer < 0.5) I *= (0.7 + 0.7 * dens) * max(0.15, 1.0 - 0.75 * hs) * (1.0 + 0.5 * kick);
+    else I *= dens * 0.5 * (1.0 + 1.3 * hs) * (uHaze + 2.2 * kick + 0.8 * snare);
     vCol = col * I * uK * uPower;
     vec4 mv = viewMatrix * vec4(p, 1.0);
     gl_PointSize = uPx * (uLayer < 0.5 ? 12.0 : 70.0) * 3.0 / -mv.z;
@@ -247,7 +256,6 @@ function buildLaser(n, layer){
   geo.setAttribute('aI', new THREE.BufferAttribute(aI, 1));
   geo.setAttribute('aRnd', new THREE.BufferAttribute(aRnd, 2));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3);
-  // spread keeps the same uniform objects, so the shared values still update
   const m = new THREE.ShaderMaterial({ uniforms: { ...U, uLayer: { value: layer }, uN: { value: n } }, vertexShader: laserVert, fragmentShader: laserFrag, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true });
   return new THREE.Points(geo, m);
 }
@@ -547,8 +555,26 @@ function level(f, raw){
 }
 // the scanner: each beam walks apex -> mouth on its own, offset so the cone stays covered
 const beams = Array.from({ length: NBT }, (_, b) => ({ s: b / NB, boost: 0 }));
-const pF = [], pB = [];
 let rot = 0;
+function writeRow(r, rt, loud, kick, snare, high, mid, bass, cent){
+  const o = r * HW * 4;
+  hdata[o] = rt; hdata[o + 1] = loud; hdata[o + 2] = kick; hdata[o + 3] = snare;
+  hdata[o + 4] = high; hdata[o + 5] = mid; hdata[o + 6] = bass; hdata[o + 7] = cent;
+  for (let b = 0; b < 8; b++){ hdata[o + 8 + b] = b < NBT ? beams[b].s : 0; hdata[o + 16 + b] = b < NBT ? beams[b].boost : 0; }
+}
+// backfill a calm past so the first frames already have a full exposure to draw from
+(() => {
+  const step = 1 / 60;
+  for (let k = HN - 1; k >= 0; k--){
+    const age = k * step, r = ((head - k) % HN + HN) % HN;
+    const saved = beams.map(B => B.s);
+    beams.forEach((B, b) => { B.s = b / NB + 10 - age * 0.5 * (0.9 + b * 0.04); });
+    writeRow(r, -age * 6.2832 * 32, 0.2, 0, 0, 0.15, 0.2, 0.15, 0.4);
+    beams.forEach((B, b) => { B.s = saved[b]; });
+  }
+  beams.forEach((B, b) => { B.s = b / NB + 10; });
+  hTex.needsUpdate = true;
+})();
 function readAudio(dt){
   const now = performance.now();
   let kickHit = false, snareHit = false;
@@ -579,27 +605,14 @@ function readAudio(dt){
   U.uKick.value = kickEnv; U.uSnare.value = snareEnv;
   U.uCent.value = Math.min(0.95, Math.max(0.05, centroid * 1.1 - 0.05));
 
-  // spin: mids (synths, vocals) drive the scanner speed
-  U.uRot0.value = rot;
-  rot += dt * 6.2832 * (30 + 16 * U.uMid.value); // real scanners run tens of hz
-  U.uRot1.value = rot;
-  // walk: louder = faster sweeps. a kick restarts one beam at the spark, so you see a fresh wave leave the apex
+  // spin: mids (synths, vocals) drive the scanner speed. real scanners run tens of hz
+  rot += dt * 6.2832 * (30 + 16 * U.uMid.value);
+  // walk: louder = faster sweeps. a kick restarts one beam at the spark (next whole number, s only ever grows)
   const walk = 0.45 + 0.5 * U.uLoud.value;
-  if (kickHit){ const k = kicks++ % NB; beams[k].s = 0; beams[k].boost = 1; pF.push({ t: 0, a: 0.8 }); }
-  if (snareHit) pB.push({ t: 1, a: 0.8 });
-  for (let b = 0; b < NBT; b++){
-    const B = beams[b], s0 = B.s;
-    B.s += dt * walk * (0.9 + b * 0.04);
-    if (B.s > 1){ B.s -= 1; beamU[b].set(B.s - dt * walk, B.s, B.boost); }
-    else beamU[b].set(s0, B.s, B.boost);
-    B.boost *= Math.exp(-dt * 1.8);
-  }
-  for (let j = pF.length - 1; j >= 0; j--){ pF[j].t += dt * 1.1; if (pF[j].t > 1.1) pF.splice(j, 1); }
-  for (let j = pB.length - 1; j >= 0; j--){ pB[j].t -= dt * 1.5; if (pB[j].t < -0.1) pB.splice(j, 1); }
-  for (let j = 0; j < PULSES; j++){
-    const p = pF[pF.length - 1 - j]; fwd[j].set(p ? p.t : -1, p ? p.a * (1 - p.t * 0.4) : 0);
-    const q = pB[pB.length - 1 - j]; back[j].set(q ? q.t : -1, q ? q.a * (0.4 + q.t * 0.6) : 0);
-  }
+  if (kickHit){ const k = kicks++ % NB; beams[k].s = Math.floor(beams[k].s) + 1; beams[k].boost = 1; }
+  for (let b = 0; b < NBT; b++){ beams[b].s += dt * walk * (0.9 + b * 0.04); beams[b].boost *= Math.exp(-dt * 1.8); }
+  writeRow((head = (head + 1) % HN), rot, U.uLoud.value, kickEnv, snareEnv, U.uHigh.value, U.uMid.value, U.uBass.value, U.uCent.value);
+  U.uHead.value = head; hTex.needsUpdate = true;
   // fog: bass thickens the haze, snares puff it
   U.uHaze.value = 0.25 + 0.6 * U.uBass.value + 0.8 * snareEnv;
   bloom.strength = 0.16 + 0.18 * U.uBass.value + 0.3 * snareEnv;
@@ -623,12 +636,12 @@ let mode = 'live', expStart = performance.now(), dragging = false;
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 function shutter(){
   if (mode === 'exposure') return 60;
-  return 2.6 - 0.9 * U.uLoud.value;
+  return 1.7 - 0.5 * U.uLoud.value;
 }
 function setMode(m){
   mode = m;
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
-  if (m === 'exposure'){ expStart = performance.now(); clearAcc(); toast('shutter open. let the song play, then develop'); }
+  if (m === 'exposure'){ expStart = performance.now(); toast('shutter open for 30 seconds of light. turn it, it stays'); }
 }
 function clearAcc(){ renderer.setRenderTarget(acc); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.setRenderTarget(null); }
 addEventListener('keydown', e => {
@@ -667,7 +680,7 @@ let last = performance.now(), lastTouch = -1e9;
 controls.addEventListener('start', () => { lastTouch = performance.now(); fly = null; dragging = true; });
 controls.addEventListener('end', () => { lastTouch = performance.now(); dragging = false; });
 clearAcc();
-let fpsN = 0, fpsT = performance.now(), camStill = 9;
+let fpsN = 0, fpsT = performance.now();
 function frame(now){
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   fpsN++; if (now - fpsT > 1000){ window.__fps = Math.round(fpsN * 1000 / (now - fpsT)); fpsN = 0; fpsT = now; }
@@ -687,17 +700,16 @@ function frame(now){
   controls.update();
   updateHover(dt);
 
-  // integrate light: fade what's there by the shutter, then add this frame's light
-  // if the camera moves, old light would smear across the frame, so the shutter snaps short and eases back
-  // only real moves count (drag, the glide after letting go, the fly back), not the idle sway
-  if (dragging || fly || now - lastTouch < 700) camStill = 0; else camStill += dt;
-  const tau = THREE.MathUtils.lerp(0.05, shutter(), THREE.MathUtils.smoothstep(camStill, 0.05, 0.6));
-  const keep = Math.exp(-dt / tau);
+  // the exposure lives in the 3d history (uTau / uWin). the screen buffer only blends a few frames to smooth grain,
+  // so turning the camera never wipes anything, it just redraws the same light from the new angle
+  U.uFps.value += (Math.min(120, 1 / Math.max(dt, 1e-3)) - U.uFps.value) * 0.05;
+  const tauH = mode === 'exposure' ? 30 : shutter();
+  U.uTau.value += (tauH - U.uTau.value) * (1 - Math.exp(-dt * 2));
+  U.uWin.value = Math.min(HN / U.uFps.value * 0.98, mode === 'exposure' ? 33 : U.uTau.value * 1.6);
+  const keep = Math.exp(-dt / (mode === 'exposure' ? 0.45 : 0.16));
   decayMat.uniforms.uA.value = 1 - keep;
-  // laser dots deposit energy per unit time; continuous meshes deposit their steady level
-  U.uK.value = 0.015 * dt * 60 * (900 / SAMPLES);
-  U.uGain.value = (1 - keep) * (mode === 'exposure' ? 0.6 : 1);
-  if (mode === 'exposure') U.uK.value *= 0.08;
+  U.uK.value = 0.21 * (1 - keep) * (10000 / SAMPLES) * Math.pow(U.uTau.value / 1.7, 0.08);
+  U.uGain.value = (1 - keep);
   renderer.autoClear = false;
   renderer.setRenderTarget(acc);
   renderer.render(decayScene, ortho);
@@ -723,4 +735,4 @@ function start(i = 0){
   playTrack(i);
 }
 $('intro').onclick = () => start(0);
-window.__exposure = { camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, haze, composer, renderer, wake };
+window.__exposure = { hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, haze, composer, renderer, wake };
