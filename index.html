@@ -78,6 +78,14 @@ body.clean .chrome:hover{opacity:1}
 .dial u{position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--ink);transform-origin:left;opacity:.5;text-decoration:none}
 .dial::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--faint)}
 .dial:hover u,.dial.drag u,.dial:focus-visible u{opacity:1}
+.versions{position:fixed;left:50%;transform:translateX(-50%);top:max(30px,env(safe-area-inset-top));z-index:3;display:flex;gap:18px;font-size:14px;white-space:nowrap}
+.versions button{color:var(--dim);display:flex;gap:6px;align-items:baseline;transition:color .2s}
+.versions button i{font:400 11px var(--display);font-style:normal;color:var(--faint)}
+.versions button:hover,.versions button.on{color:var(--ink)}
+.versions button.on{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px}
+body.clean .versions{opacity:0;transition:opacity .6s}
+body.clean .versions:hover{opacity:1}
+@media (max-width:1100px){.versions{top:auto;bottom:max(64px,calc(env(safe-area-inset-bottom) + 60px));gap:12px;font-size:12px;max-width:calc(100vw - 36px);overflow-x:auto}}
 #fs{color:var(--dim);display:grid;place-items:center;width:18px;height:18px}
 #fs:hover{color:var(--ink)}
 #fs .ico{width:16px;height:16px}
@@ -125,7 +133,6 @@ body.clean .chrome:hover{opacity:1}
 @media (max-width:700px){
   .mark{font-size:38px}
   .nav{gap:14px;font-size:13px}
-  .nav #coverview{display:none}
   .tracks{font-size:14px}
   #credit{top:max(84px,calc(env(safe-area-inset-top) + 80px));right:18px;max-width:190px;font-size:11px}
   .side{grid-template-columns:1fr}
@@ -146,10 +153,10 @@ body.clean .chrome:hover{opacity:1}
 <input type="file" id="file" accept="audio/*" hidden>
 <a id="credit" target="_blank" rel="noopener"></a>
 
+<nav class="versions" id="versions" aria-label="light"></nav>
 <div class="chrome">
   <div class="mark">etch<small>light, etched by sound</small></div>
   <nav class="nav">
-    <button id="coverview" title="back to the cover angle (c)">cover</button>
     <button data-mode="live" class="on">live</button>
     <button data-mode="exposure" title="leave the shutter open (e)">long exposure</button>
     <button id="develop" title="save a print (d)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.6" fill="none" d="M12.2 1.8c-.3 3.1-.1 6.4.3 9.1M12 22.3c.2-3.4 0-6.6-.4-9.6M1.9 11.7c3.2.4 6.6.1 9.3-.3M22.2 12.3c-3.3-.3-6.5-.1-9.5.3M4.6 4.4c2 2.1 4.2 4.5 6 6.2M19.5 19.7c-2.2-2.2-4.4-4.4-6.3-6.4M19.3 4.2c-2.1 2.2-4.3 4.3-6.2 6.3M4.4 19.6c2.3-2.1 4.4-4.2 6.3-6.2"/><circle cx="12" cy="12" r="1.9" stroke="none"/></svg>develop</button>
@@ -174,7 +181,7 @@ body.clean .chrome:hover{opacity:1}
     </div>
   </div>
 </div>
-<div class="keys">drag to turn &nbsp;·&nbsp; click to change stock &nbsp;·&nbsp; double-click for the cover &nbsp;·&nbsp; move through the light &nbsp;·&nbsp; space play &nbsp;·&nbsp; h hide</div>
+<div class="keys">drag to turn &nbsp;·&nbsp; [ ] switch light &nbsp;·&nbsp; click to change stock &nbsp;·&nbsp; double-click to reset the view &nbsp;·&nbsp; move through the light &nbsp;·&nbsp; space play &nbsp;·&nbsp; h hide</div>
 
 <div id="intro">
   <h1>etch</h1>

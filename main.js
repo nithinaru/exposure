@@ -54,7 +54,6 @@ function coverView(instant){
   fly = { from: camera.position.clone(), to, t: 0 };
 }
 coverView(true);
-$('coverview').onclick = () => coverView();
 
 // ---------- sound history ----------
 const HIST = 256;
@@ -212,8 +211,15 @@ const laserVert = /* glsl */`
       float blue = smoothstep(0.55, 1.0, s);
       float roll = blue * (0.12 + 0.25 * sin(s * 37.0 + fb * 1.3)) + 0.03 * sin(s * 11.0);
       float yaw = blue * 0.28 * sin(s * 23.0 + 1.3 + fb);
+      // a real scanner never draws a clean circle: each pass is a lopsided loop that tilts and drifts a little
+      // differently from the last, so loops cross like yarn and build a cloud instead of nesting
+      float pn = pass * 0.05 + fb * 3.1;
+      R *= 1.0 + (0.6 + 0.7 * s) * (0.05 * sin(2.0 * th + 6.2832 * n3(vec3(pn, fb, 0.0))) + 0.035 * sin(3.0 * th + 6.2832 * n3(vec3(pn * 1.3, fb, 5.0))));
+      roll += (n3(vec3(pn * 0.7, fb, 9.0)) - 0.5) * (0.12 + 0.3 * s);
+      yaw += (n3(vec3(pn * 0.7, fb, 13.0)) - 0.5) * (0.12 + 0.3 * s);
+      vec3 off = vec3(0.0, n3(vec3(pn, 2.0, fb)) - 0.5, n3(vec3(pn, 7.0, fb)) - 0.5) * 0.06 * (0.3 + s);
       vec3 q = vec3(0.0, cos(rot) * R, sin(rot) * R);
-      p = vec3(x + x2, 0.0, 0.0) + rotY(yaw) * rotZ(roll + uTwist * 0.45 * s * s) * q; // snare sway tilts the rings, more toward the mouth
+      p = vec3(x + x2, 0.0, 0.0) + off + rotY(yaw) * rotZ(roll + uTwist * 0.45 * s * s) * q; // snare sway tilts the rings, more toward the mouth
       col = ramp(s);
       I = (0.45 + 0.5 * mix(loud, uNow, 0.6)) * (1.0 + 0.5 * boost); // mostly the loudness of right now
       I *= 1.0 + 0.9 * mid * g(s - cent, 0.14);
@@ -245,12 +251,16 @@ const laserVert = /* glsl */`
     float dens = fbm(p * 2.4 + t1 * 1.3);
     vec3 disp = vec3(0.0); float hs = 0.0;
     for (int i = 0; i < 8; i++){
-      vec3 dv = p - uWake[i].xyz; float h = exp(-dot(dv, dv) * 14.0) * uWake[i].w;
+      vec3 dv = p - uWake[i].xyz; float h = exp(-dot(dv, dv) * 10.0) * uWake[i].w;
       vec3 dn = normalize(dv + vec3(1e-5));
-      disp += (dn * 0.07 + cross(dn, uView) * 0.1) * h; hs += h;
+      disp += (dn * 0.06 + cross(dn, uView) * 0.12) * h; hs += h;
     }
-    p += disp;
-    I *= (1.0 + (dens - 0.45) * 1.2 * uSmoke) * max(0.15, 1.0 - 0.75 * hs);
+    hs = min(hs, 1.5);
+    // dissipate like smoke: the light near your hand spreads out and swirls, its energy thinning over the wider area
+    vec3 tw = (vec3(n3(p * 9.0 + uTime), n3(p * 9.0 + 4.1 + uTime), n3(p * 9.0 + 8.3 + uTime)) - 0.5) * 0.12 * hs;
+    p += disp + tw;
+    wide *= 1.0 + 3.0 * hs;
+    I *= (1.0 + (dens - 0.45) * 1.2 * uSmoke) / (1.0 + 2.2 * hs);
     return p;
   }
   void main(){
@@ -305,6 +315,47 @@ function buildLaser(n){
 const laser = buildLaser(SAMPLES);
 const lightScene = new THREE.Scene();
 lightScene.add(laser);
+
+// ---------- versions of the light ----------
+// the centerpiece is swappable. each version gets the shared audio, uniforms, colours and camera,
+// and hands back a scene to draw (or draws itself). switching keeps the music going.
+const idleFreq = new Uint8Array(1024), idleWave = new Float32Array(2048);
+const ctx = {
+  THREE, U, get glslCommon(){ return glslCommon; }, mobile, DPR, renderer, camera, controls, lightScene,
+  hist: { HN, HW }, pointer: null, acc: null,
+  audio(){
+    if (an && ac && ac.state === 'running' && freq) return { freq, wave, sampleRate: ac.sampleRate, fftSize: an.fftSize };
+    // nothing playing: a quiet made-up signal so every version still breathes
+    const t = U.uTime.value;
+    for (let i = 0; i < idleFreq.length; i++) idleFreq[i] = 60 * Math.exp(-i / 90) * (0.6 + 0.4 * Math.sin(t * 0.7 + i * 0.05)) + 12;
+    for (let i = 0; i < idleWave.length; i++) idleWave[i] = 0.12 * Math.sin(i * 0.031 + t * 2) + 0.05 * Math.sin(i * 0.11 - t * 3);
+    return { freq: idleFreq, wave: idleWave, sampleRate: 48000, fftSize: 2048 };
+  },
+};
+const VERSION_LIST = [
+  { key: 'scanner', tip: 'laser beams spinning and sweeping, burned into a 3d long exposure' },
+  { key: 'waveform', tip: 'the audio signal drives the beam: every ring is the shape of the sound' },
+  { key: 'spectrum', tip: 'a 3d waterfall: each ring is a live frequency plot flowing down the cone' },
+  { key: 'photons', tip: 'light as particles pouring out of the spark, kicks send shells of light' },
+  { key: 'beams', tip: 'a laser fan through fog, every ray carries a frequency band' },
+  { key: 'liquid', tip: 'a 60s liquid light show: the light feeds back into itself and melts' },
+  { key: 'tunnel', tip: 'inside the cone, flying down it' },
+];
+const versions = { scanner: { scene: lightScene, trail: 0.08, base: true, scanner: true } };
+let V = versions.scanner, vkey = 'scanner';
+async function setVersion(key, quiet){
+  const item = VERSION_LIST.find(v => v.key === key); if (!item) return;
+  if (!versions[key]){
+    try { versions[key] = (await import(`./versions/${key}.js`)).create(ctx); }
+    catch (e){ console.error(e); toast(`couldn't load ${key}`); return; }
+  }
+  V = versions[key]; vkey = key;
+  controls.enabled = !V.ownCamera;
+  clearAcc();
+  document.querySelectorAll('#versions button').forEach(b => b.classList.toggle('on', b.dataset.v === key));
+  try { localStorage.setItem('etch.version', key); } catch (e) {}
+  if (!quiet) toast(item.tip, 3000);
+}
 
 
 // ---------- the beam down the axis ----------
@@ -509,6 +560,12 @@ canvas.addEventListener('pointerup', e => {
 });
 canvas.addEventListener('dblclick', () => { clearTimeout(clickTimer); coverView(); });
 
+VERSION_LIST.forEach((v, i) => {
+  const b = document.createElement('button'); b.dataset.v = v.key; b.title = v.tip;
+  b.innerHTML = `<i>${['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'][i]}</i>${v.key}`;
+  b.onclick = () => setVersion(v.key); $('versions').appendChild(b);
+});
+
 // ---------- audio ----------
 // put your files in /audio. switching tracks keeps the timestamp, so you can A/B the mixes
 const TRACKS = [
@@ -519,6 +576,7 @@ const TRACKS = [
 ];
 const DEMO = 2;
 const MUTED = new URLSearchParams(location.search).has('mute'); // ?mute: analyse but stay silent (for testing)
+let wave = new Float32Array(2048);
 let ac, an, out, freq, audioEl, cur = -1, demo = null, mic = null, pendingPos = 0;
 
 function initAudio(){
@@ -526,7 +584,7 @@ function initAudio(){
   an = ac.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.15;
   out = ac.createGain(); an.connect(out); out.connect(ac.destination);
   if (MUTED) out.gain.value = 0;
-  freq = new Uint8Array(an.frequencyBinCount);
+  freq = new Uint8Array(an.frequencyBinCount); wave = new Float32Array(an.fftSize);
   audioEl = new Audio(); audioEl.crossOrigin = 'anonymous'; audioEl.preload = 'auto';
   audioEl.addEventListener('ended', () => playTrack(cur));
   audioEl.addEventListener('loadedmetadata', () => { if (pendingPos){ audioEl.currentTime = Math.min(pendingPos, audioEl.duration - 0.5); pendingPos = 0; } });
@@ -679,7 +737,7 @@ function readAudio(dt){
   const now = performance.now();
   let kickHit = false, snareHit = false;
   if (an && ac.state === 'running'){
-    an.getByteFrequencyData(freq);
+    an.getByteFrequencyData(freq); an.getFloatTimeDomainData(wave);
     const dB = level(F.bass, avgHz(30, 140));
     level(F.mid, avgHz(250, 2000));
     level(F.high, avgHz(3500, 12000));
@@ -767,6 +825,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'd') develop();
   else if (e.key === 'h') document.body.classList.toggle('clean');
   else if (e.key === 'f') $('fs').click();
+  else if (e.key === ']' || e.key === '[') { const i = VERSION_LIST.findIndex(v => v.key === vkey); setVersion(VERSION_LIST[(i + (e.key === ']' ? 1 : VERSION_LIST.length - 1)) % VERSION_LIST.length].key); }
   else if (e.key === 'c') coverView();
   else if (/^[1-9]$/.test(e.key) && TRACKS[+e.key - 1]){ if (!ac) start(+e.key - 1); else playTrack(+e.key - 1); }
 });
@@ -798,6 +857,8 @@ let last = performance.now(), lastTouch = -1e9;
 controls.addEventListener('start', () => { lastTouch = performance.now(); fly = null; dragging = true; });
 controls.addEventListener('end', () => { lastTouch = performance.now(); dragging = false; });
 clearAcc();
+ctx.acc = acc; ctx.pointer = ndc;
+try { const sv = localStorage.getItem('etch.version'); setVersion(sv && VERSION_LIST.some(v => v.key === sv) ? sv : 'scanner', true); } catch (e) { setVersion('scanner', true); }
 let fpsN = 0, fpsT = performance.now();
 function frame(now){
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -824,17 +885,22 @@ function frame(now){
   const tauH = mode === 'exposure' ? 30 : shutter();
   U.uTau.value += (tauH - U.uTau.value) * (1 - Math.exp(-dt * 2));
   U.uWin.value = Math.min(HN / U.uFps.value * 0.98, mode === 'exposure' ? 33 : U.uTau.value * 1.6);
-  const keep = Math.exp(-dt / 0.08);
+  V.update?.(dt);
+  const keep = Math.exp(-dt / (V.trail ?? 0.08));
   decayMat.uniforms.uA.value = 1 - keep;
   U.uK.value = 0.18 * (1 - keep) * Math.pow(U.uTau.value / 1.7, 0.08) / (mode === 'exposure' ? 5 : 1);
   U.uGain.value = (1 - keep);
   renderer.autoClear = false;
   renderer.setRenderTarget(acc);
   renderer.render(decayScene, ortho);
-  renderer.render(scene, camera);
-  const K = mode === 'exposure' ? 5 : 1;
-  U.uSubN.value = K;
-  for (let k = 0; k < K; k++){ U.uSub.value = k; renderer.render(lightScene, camera); }
+  const cam = V.camera || camera;
+  if (V.base !== false) renderer.render(scene, cam);
+  if (V.scanner){
+    const K = mode === 'exposure' ? 5 : 1;
+    U.uSubN.value = K;
+    for (let k = 0; k < K; k++){ U.uSub.value = k; renderer.render(lightScene, cam); }
+  } else if (V.render){ U.uSubN.value = 1; U.uSub.value = 0; V.render(renderer, cam); }
+  else renderer.render(V.scene, cam);
   renderer.setRenderTarget(null);
   renderer.autoClear = true;
 
@@ -856,4 +922,4 @@ function start(i = 0){
   playTrack(i);
 }
 $('intro').onclick = () => start(0);
-window.__exposure = { hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, composer, renderer, wake };
+window.__exposure = { setVersion, versions, hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, composer, renderer, wake };
