@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>EXPOSURE — out of my mind</title>
-<meta name="description" content="A music-reactive 3D rebuild of the light work on the OUT OF MY MIND cover. Turn it, play it, burn it into an exposure.">
+<title>etch</title>
+<meta name="description" content="Light etched by your music. A 3D laser-light piece after LASERIUM and the OUT OF MY MIND cover.">
 <meta name="theme-color" content="#000000">
 <script>
-  // who made the light work on the cover. fill this in before you ship, it shows up everywhere
+  // who made the original light. shows on the intro, the corner placard and every print
   window.CREDIT = {
     artist: 'Elsa Garmire, Ivan Dryer &amp; Dale Pelton',
     work: 'LASERIUM',
     url: 'https://home.dartmouth.edu/news/2016/04/elsa-garmire-recalls-origins-laser-light-shows-science-friday',
-    intro: 'The <b>OUT OF MY MIND</b> cover was made after a photograph of <b>LASERIUM</b>, the laser light show started in 1973 by ' +
-      '<a href="https://home.dartmouth.edu/news/2016/04/elsa-garmire-recalls-origins-laser-light-shows-science-friday" target="_blank" rel="noopener">Elsa Garmire</a> ' +
-      '(laser physicist, now a Dartmouth engineering professor), Ivan Dryer and Dale Pelton.<br>All credit for the original light goes to them. Fan tribute, not affiliated with Ye or Laserium.',
+    intro: 'The <em>Out of My Mind</em> cover was made after a photograph of LASERIUM, the laser light show started in 1973 by ' +
+      '<a href="https://home.dartmouth.edu/news/2016/04/elsa-garmire-recalls-origins-laser-light-shows-science-friday" target="_blank" rel="noopener">Elsa Garmire</a>, ' +
+      'a laser physicist now teaching engineering at Dartmouth, with Ivan Dryer and Dale Pelton. The light is theirs. This is a fan tribute, not affiliated with Ye or Laserium.',
   };
 </script>
 <script type="importmap">
@@ -23,59 +23,86 @@
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
 </script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gloock&family=Young+Serif&display=swap" rel="stylesheet">
 <style>
-:root{--fg:#f4f1ea;--dim:rgba(244,241,234,.5);--line:rgba(244,241,234,.18)}
+:root{
+  --ink:#f3eee4; --dim:rgba(243,238,228,.46); --faint:rgba(243,238,228,.16);
+  --serif:'Young Serif',Georgia,serif; --display:'Gloock','Young Serif',Georgia,serif;
+}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;background:#000;color:var(--fg);font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;-webkit-user-select:none;user-select:none}
+html,body{height:100%;background:#000;color:var(--ink);overflow:hidden;-webkit-user-select:none;user-select:none;
+  font:400 14px/1.45 var(--serif);-webkit-font-smoothing:antialiased}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
 canvas:active{cursor:grabbing}
-.ui{position:fixed;left:0;right:0;padding:18px 22px;display:flex;justify-content:space-between;align-items:center;gap:14px;pointer-events:none;transition:opacity .6s;z-index:2}
-.ui>*{pointer-events:auto}
-.top{top:0;padding-top:max(18px,env(safe-area-inset-top))}
-.bot{bottom:0;padding-bottom:max(18px,env(safe-area-inset-bottom));flex-wrap:wrap}
-body.clean .ui{opacity:0}
-body.clean .ui:hover{opacity:1}
-.brand{letter-spacing:.32em;text-transform:uppercase}
-.brand b{font-weight:600}
-.dim{color:var(--dim)}
-button{font:inherit;color:var(--dim);background:none;border:1px solid transparent;padding:6px 10px;border-radius:999px;cursor:pointer;letter-spacing:.08em;text-transform:lowercase;transition:color .2s,border-color .2s}
-button:hover{color:var(--fg)}
-button.on{color:var(--fg);border-color:var(--line)}
-.group{display:flex;gap:2px;align-items:center;flex-wrap:wrap}
-.sep{width:1px;height:14px;background:var(--line);margin:0 8px}
-.bar{flex:1 1 220px;min-width:160px;display:flex;align-items:center;gap:10px}
-.track{flex:1;height:14px;position:relative;cursor:pointer}
-.track::before{content:"";position:absolute;left:0;right:0;top:6px;height:1px;background:var(--line)}
-.fill{position:absolute;left:0;top:6px;height:1px;background:var(--fg);width:0}
-.time{min-width:84px;text-align:right;color:var(--dim)}
-#develop{color:var(--fg);border-color:var(--line)}
-#develop:hover{background:var(--fg);color:#000}
-/* credit stays on screen, even in clean mode */
-#credit{position:fixed;left:50%;transform:translateX(-50%);top:max(54px,calc(env(safe-area-inset-top) + 50px));z-index:3;color:var(--fg);text-decoration:none;letter-spacing:.06em;background:rgba(0,0,0,.45);border:1px solid var(--line);padding:6px 12px;border-radius:999px;white-space:nowrap;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis}
-#credit span{color:var(--dim)}
-#credit.todo{color:#ff6a4a;border-color:#ff6a4a}
-#intro{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),#000 78%);z-index:5;cursor:pointer;transition:opacity .8s;padding:24px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+a{color:inherit}
+
+.chrome{position:fixed;inset:0;pointer-events:none;z-index:2;transition:opacity .6s;
+  padding:max(26px,env(safe-area-inset-top)) max(30px,env(safe-area-inset-right)) max(30px,env(safe-area-inset-bottom)) max(30px,env(safe-area-inset-left));
+  display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:1fr auto}
+.chrome>*{pointer-events:auto}
+body.clean .chrome{opacity:0}
+body.clean .chrome:hover{opacity:1}
+
+.mark{font:400 46px/.85 var(--display);letter-spacing:-.01em;align-self:start}
+.mark small{display:block;font:400 12px/1.3 var(--serif);color:var(--dim);margin-top:8px;letter-spacing:.02em}
+
+.nav{justify-self:end;display:flex;gap:24px;align-items:baseline}
+.nav button{color:var(--dim);transition:color .2s}
+.nav button:hover,.nav button.on{color:var(--ink)}
+.nav button.on{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px}
+#develop{color:var(--ink)}
+
+.side{grid-column:1/-1;align-self:end;display:flex;flex-direction:column;gap:20px}
+.tracks{list-style:none;display:flex;flex-direction:column;gap:4px;font-size:15px}
+.tracks li button{color:var(--dim);display:flex;gap:14px;align-items:baseline;transition:color .2s}
+.tracks li button:hover,.tracks li button.on{color:var(--ink)}
+.tracks li i{font-style:normal;font:400 13px var(--display);width:20px;color:var(--dim)}
+.tracks li button.on i{color:var(--ink)}
+
+.transport{display:flex;align-items:center;gap:18px;font-size:13px}
+#play{min-width:46px;text-align:left}
+.line{flex:1;height:18px;position:relative;cursor:pointer}
+.line::before{content:"";position:absolute;left:0;right:0;top:9px;height:1px;background:var(--faint)}
+.fill{position:absolute;left:0;top:9px;height:1px;background:var(--ink);width:0}
+.time{color:var(--dim);font-variant-numeric:tabular-nums;min-width:86px;text-align:right}
+
+#credit{position:fixed;right:max(30px,env(safe-area-inset-right));bottom:max(78px,calc(env(safe-area-inset-bottom) + 74px));z-index:3;
+  text-align:right;font-size:12px;line-height:1.5;color:var(--dim);text-decoration:none;max-width:250px}
+#credit b{display:block;font:400 17px/1.2 var(--display);color:var(--ink);letter-spacing:.04em}
+#credit:hover b{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+
+.keys{position:fixed;left:50%;transform:translateX(-50%);bottom:max(9px,env(safe-area-inset-bottom));font-size:11px;color:var(--faint);z-index:2;white-space:nowrap;pointer-events:none}
+
+#intro{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;text-align:center;padding:28px;
+  background:radial-gradient(ellipse at center,rgba(0,0,0,.45),#000 72%);cursor:pointer;transition:opacity .9s}
 #intro.gone{opacity:0;pointer-events:none}
-#intro h2{font-size:12px;letter-spacing:.5em;font-weight:500;text-transform:uppercase}
-#intro p{max-width:440px;color:var(--dim);font-size:12px;line-height:1.8}
-#intro .who{color:var(--fg);font-size:13px;line-height:1.7;max-width:460px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:14px 4px}
-#intro .who a{color:var(--fg)}
-#intro .spec{width:220px;height:2px;background:linear-gradient(90deg,#ff1a0a,#ff7a0a,#ffc81a,#2fd84a,#16a8ff,#2340ff)}
-#intro .go{color:var(--fg);letter-spacing:.3em;text-transform:uppercase;border:1px solid var(--line);padding:10px 18px;border-radius:999px}
-#toast{position:fixed;left:50%;top:96px;transform:translateX(-50%);color:var(--fg);background:rgba(0,0,0,.6);border:1px solid var(--line);padding:8px 14px;border-radius:999px;opacity:0;transition:opacity .3s;z-index:4;pointer-events:none;white-space:nowrap}
+#intro h1{font:400 clamp(96px,17vw,168px)/.8 var(--display);letter-spacing:-.02em}
+#intro .lede{font-size:18px;max-width:430px;line-height:1.45}
+#introCredit{font-size:13px;line-height:1.65;color:var(--dim);max-width:470px}
+#introCredit em{color:var(--ink);font-style:normal}
+#intro .go{font:400 18px var(--display);border-bottom:1px solid var(--ink);padding-bottom:2px}
+
+#toast{position:fixed;left:50%;top:max(34px,env(safe-area-inset-top));transform:translateX(-50%);font-size:13px;color:var(--ink);opacity:0;transition:opacity .4s;z-index:4;pointer-events:none;white-space:nowrap;text-shadow:0 0 14px #000}
 #toast.show{opacity:1}
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:3}
 #flash.go{animation:fl .7s ease-out}
 @keyframes fl{0%{opacity:.85}100%{opacity:0}}
-#drop{position:fixed;inset:12px;border:1px dashed var(--dim);border-radius:18px;display:none;align-items:center;justify-content:center;z-index:6;letter-spacing:.3em;text-transform:uppercase;background:rgba(0,0,0,.5)}
+#drop{position:fixed;inset:14px;border:1px solid var(--dim);display:none;align-items:center;justify-content:center;z-index:6;background:rgba(0,0,0,.6);font:400 48px var(--display)}
 #drop.show{display:flex}
-.react{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
-.meters{display:grid;grid-template-columns:repeat(4,52px);gap:8px;color:var(--dim)}
-.meters label{display:flex;flex-direction:column;gap:3px;font-size:9px;letter-spacing:.12em}
-.meters i{display:block;height:2px;background:var(--line);overflow:hidden}
-.meters b{display:block;height:100%;background:linear-gradient(90deg,#ff3a1a,#ffc81a,#2fd84a,#2a6bff);transform-origin:left;transform:scaleX(0)}
-.keys{width:100%;text-align:center}
-@media (max-width:640px){.hide-sm{display:none}.ui{padding:14px}.top .group{gap:0}}
+
+@media (max-width:700px){
+  .mark{font-size:38px}
+  .nav{gap:14px;font-size:13px}
+  .nav #coverview{display:none}
+  .tracks{font-size:14px}
+  #credit{bottom:auto;top:max(96px,calc(env(safe-area-inset-top) + 92px));right:18px;max-width:190px;font-size:11px}
+  #credit b{font-size:15px}
+  .keys{display:none}
+  .chrome{padding:max(18px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom)) 18px}
+}
 </style>
 </head>
 <body>
@@ -83,45 +110,33 @@ button.on{color:var(--fg);border-color:var(--line)}
 <div id="flash"></div>
 <div id="toast"></div>
 <div id="drop">drop a song</div>
-<a id="credit" target="_blank" rel="noopener"></a>
 <input type="file" id="file" accept="audio/*" hidden>
+<a id="credit" target="_blank" rel="noopener"></a>
 
-<div class="ui top">
-  <div class="brand"><b>exposure</b> <span class="dim hide-sm">/ out of my mind</span></div>
-  <div class="group">
-    <button id="coverview" title="snap back to the cover angle (c)">cover view</button>
+<div class="chrome">
+  <div class="mark">etch<small>light, etched by sound</small></div>
+  <nav class="nav">
+    <button id="coverview" title="back to the cover angle (c)">cover</button>
     <button data-mode="live" class="on">live</button>
-    <button data-mode="exposure">long exposure</button>
-    <span class="sep"></span>
-    <button id="develop">develop ◐</button>
-  </div>
-</div>
-
-<div class="ui bot">
-  <div class="group" id="tracks"></div>
-  <div class="bar">
-    <button id="play">play</button>
-    <div class="track" id="seek"><div class="fill" id="fill"></div></div>
-    <div class="time" id="time">0:00 / 0:00</div>
-  </div>
-  <div class="react">
-    <div class="group"><span class="dim">look</span><span id="styles" class="group"></span></div>
-    <div class="meters" title="what it's hearing">
-      <label>low<i><b id="m-low"></b></i></label>
-      <label>mid<i><b id="m-mid"></b></i></label>
-      <label>high<i><b id="m-high"></b></i></label>
-      <label>hit<i><b id="m-hit"></b></i></label>
+    <button data-mode="exposure" title="leave the shutter open (e)">long exposure</button>
+    <button id="develop" title="save a print (d)">develop</button>
+  </nav>
+  <div class="side">
+    <ol class="tracks" id="tracks"></ol>
+    <div class="transport">
+      <button id="play">play</button>
+      <div class="line" id="seek"><div class="fill" id="fill"></div></div>
+      <div class="time" id="time">0:00 / 0:00</div>
     </div>
   </div>
-  <div class="dim hide-sm keys">drag to turn · scroll to zoom · c cover · l look · e exposure · d develop · h hide</div>
 </div>
+<div class="keys">drag to turn &nbsp;·&nbsp; move through the light &nbsp;·&nbsp; space play &nbsp;·&nbsp; e exposure &nbsp;·&nbsp; d develop &nbsp;·&nbsp; h hide</div>
 
 <div id="intro">
-  <div class="spec"></div>
-  <h2>Exposure</h2>
-  <div class="who" id="introCredit"></div>
-  <p>A 3D, music-reactive rebuild of that light. Bass lights the red apex, treble lights the blue mouth, kicks travel down the beam. Turn it any way you want. Switch to long exposure and the whole song burns into one photograph.</p>
-  <div class="go">tap to begin</div>
+  <h1>etch</h1>
+  <p class="lede">Laser light, scanned through smoke and burned onto film by whatever you play.</p>
+  <p id="introCredit"></p>
+  <span class="go">begin</span>
 </div>
 
 <script type="module" src="main.js"></script>
