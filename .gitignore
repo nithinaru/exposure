@@ -1,4 +1,2 @@
-audio/*
-!audio/.gitkeep
 .vercel
 .DS_Store

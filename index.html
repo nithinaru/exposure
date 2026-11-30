@@ -110,7 +110,6 @@ body.clean .versions:hover{opacity:1}
 .uiswitch button:hover,.uiswitch button.on{color:var(--ink)}
 .uiswitch button.on{text-decoration:underline;text-underline-offset:4px}
 .keys{left:max(30px,env(safe-area-inset-left));transform:none}
-.hint,#radial{display:none}
 
 /* ---------- program: a 1973 laser-show program, one printed card ---------- */
 body.ui-program .chrome{inset:auto;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);
@@ -144,22 +143,6 @@ body.ui-program.folded .chrome{width:min(520px,calc(100vw - 32px))}
 body.ui-program.folded .side>*:not(.transport),body.ui-program.folded #credit{display:none}
 body.ui-program.folded .side{border-top:0;padding-top:0}
 
-/* ---------- radial: no interface, hold anywhere for a ring of controls ---------- */
-body.ui-radial .chrome,body.ui-radial .versions,body.ui-radial .keys{opacity:0;pointer-events:none}
-body.ui-radial #credit{top:auto;bottom:max(30px,env(safe-area-inset-bottom));max-width:280px}
-body.ui-radial .hint{display:block;position:fixed;left:50%;bottom:max(34px,env(safe-area-inset-bottom));transform:translateX(-50%);font-size:13px;color:var(--dim);z-index:4;pointer-events:none;transition:opacity 1s}
-body.ui-radial .hint.gone{opacity:0}
-body.ui-radial #radial{display:block;position:fixed;left:0;top:0;width:0;height:0;z-index:7;pointer-events:none}
-#radial .it{position:absolute;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;display:grid;place-items:center;color:var(--ink);
-  background:rgba(0,0,0,.55);border:1px solid rgba(243,238,228,.22);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
-  transform:translate(0,0) scale(.3);opacity:0;transition:transform .32s cubic-bezier(.2,.9,.3,1.2),opacity .25s,background .2s,border-color .2s}
-#radial .it .ic{width:20px;height:20px}
-#radial .it span{position:absolute;top:100%;margin-top:6px;font-size:12px;white-space:nowrap;color:var(--ink);text-shadow:0 0 6px #000,0 0 12px #000,0 1px 2px #000}
-#radial.open .it{opacity:1}
-#radial .it.hot{background:rgba(243,238,228,.92);color:#000;border-color:transparent}
-#radial .it.hot span{color:var(--ink)}
-#radial .core{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#ff4a1a;box-shadow:0 0 14px #ff4a1a;opacity:0;transition:opacity .2s}
-#radial.open .core{opacity:1}
 @media (max-width:700px){.versions{left:18px;top:max(92px,calc(env(safe-area-inset-top) + 88px));flex-direction:row;gap:12px;font-size:12px;max-width:calc(100vw - 36px);overflow-x:auto}}
 #fs{color:var(--dim);display:grid;place-items:center;width:18px;height:18px}
 #fs:hover{color:var(--ink)}
@@ -292,9 +275,7 @@ body.ui-radial #radial{display:block;position:fixed;left:0;top:0;width:0;height:
     </div>
   </div>
 </div>
-<div class="uiswitch" id="uiswitch"><span>interface</span><button data-ui="sleeve">sleeve</button><button data-ui="program">program</button><button data-ui="radial">radial</button></div>
-<div id="radial" aria-hidden="true"></div>
-<div class="hint" id="hint">press and hold anywhere</div>
+<div class="uiswitch" id="uiswitch"><span>interface</span><button data-ui="sleeve">sleeve</button><button data-ui="program">program</button></div>
 <div class="keys">drag to turn &nbsp;·&nbsp; [ ] switch light &nbsp;·&nbsp; click to change stock &nbsp;·&nbsp; double-click to reset the view &nbsp;·&nbsp; move through the light &nbsp;·&nbsp; space play &nbsp;·&nbsp; h hide</div>
 
 <div id="intro">

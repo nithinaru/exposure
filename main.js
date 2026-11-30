@@ -586,7 +586,7 @@ canvas.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clie
 canvas.addEventListener('pointerup', e => {
   if (!downAt) return;
   const still = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5 && performance.now() - downAt.t < 300;
-  downAt = null; if (!still || ringOpen) return;
+  downAt = null; if (!still) return;
   clearTimeout(clickTimer);
   clickTimer = setTimeout(() => setStock(NAMES[(NAMES.indexOf(stock) + 1) % (NAMES.length - 1)]), 260);
 });
@@ -912,10 +912,9 @@ function printShot(){
 }
 
 
-// ---------- interfaces: sleeve, program, radial ----------
-const UIS = ['sleeve', 'program', 'radial'];
+// ---------- interfaces: sleeve, program ----------
+const UIS = ['sleeve', 'program'];
 const homes = { versions: $('versions').parentNode, credit: $('credit').parentNode };
-const cycle = (arr, v) => arr[(arr.indexOf(v) + 1) % arr.length];
 function setUI(mode){
   document.body.classList.remove(...UIS.map(u => 'ui-' + u), 'folded');
   document.body.classList.add('ui-' + mode);
@@ -928,58 +927,6 @@ function setUI(mode){
 document.querySelectorAll('#uiswitch button').forEach(b => b.onclick = () => setUI(b.dataset.ui));
 document.querySelector('.mark').addEventListener('click', () => { if (document.body.classList.contains('ui-program')) document.body.classList.toggle('folded'); });
 
-// the ring: press and hold (or right click) anywhere, slide to an item, let go
-const RING = [
-  { k: 'play', label: () => (audioEl && !audioEl.paused) || (ac && ac.state === 'running' && !(TRACKS[cur] && TRACKS[cur].src)) ? 'pause' : 'play', go: () => togglePlay() },
-  { k: 'og', label: () => 'light · ' + (VERSION_LIST.find(v => v.key === vkey)?.label || vkey), go: () => setVersion(cycle(VERSION_LIST.map(v => v.key), vkey)) },
-  { k: 'stock', label: () => 'stock · ' + stock, go: () => setStock(cycle(NAMES.slice(0, -1), stock)) },
-  { k: 'exposure', label: () => mode === 'exposure' ? 'back to live' : 'long exposure', go: () => setMode(mode === 'exposure' ? 'live' : 'exposure') },
-  { k: 'develop', label: () => 'develop', go: () => develop() },
-  { k: 'shutter', label: () => 'shutter · ' + SHUTTER.toFixed(1) + 's', go: () => { const v = [0.4, 0.8, 1.6, 3.2]; const i = v.findIndex(x => x >= SHUTTER - 0.01); DIALS.shutter.put(v[(i + 1) % v.length]); } },
-  { k: 'smoke', label: () => 'smoke · ' + Math.round(U.uSmoke.value * 100) + '%', go: () => { const v = [0, 0.7, 1.4, 2]; const i = v.findIndex(x => x >= U.uSmoke.value - 0.01); DIALS.smoke.put(v[(i + 1) % v.length]); } },
-  { k: 'upload', label: () => 'your own song', go: () => $('file').click() },
-];
-const ringEl = $('radial');
-ringEl.innerHTML = '<div class="core"></div>' + RING.map(r => `<div class="it" data-k="${r.k}">${ico(r.k)}<span></span></div>`).join('');
-let ringOpen = false, ringAt = null, holdT = 0, hot = -1;
-function openRing(x, y){
-  ringOpen = true; ringAt = { x, y }; hot = -1; controls.enabled = false; clearTimeout(clickTimer);
-  ringEl.style.left = x + 'px'; ringEl.style.top = y + 'px';
-  [...ringEl.querySelectorAll('.it')].forEach((el, i) => {
-    const a = -Math.PI / 2 + i / RING.length * Math.PI * 2, R = 104;
-    el.style.transform = `translate(${Math.cos(a) * R}px, ${Math.sin(a) * R}px) scale(1)`;
-    el.querySelector('span').textContent = RING[i].label(); el.classList.remove('hot');
-  });
-  ringEl.classList.add('open'); $('hint').classList.add('gone');
-}
-function closeRing(fire){
-  if (!ringOpen) return;
-  ringOpen = false; ringEl.classList.remove('open'); controls.enabled = !V.ownCamera;
-  ringEl.querySelectorAll('.it').forEach(el => { el.style.transform = 'translate(0,0) scale(.3)'; });
-  if (fire && hot >= 0) RING[hot].go();
-}
-canvas.addEventListener('pointerdown', e => {
-  if (!document.body.classList.contains('ui-radial') || e.button > 0) return;
-  clearTimeout(holdT); const x = e.clientX, y = e.clientY;
-  holdT = setTimeout(() => openRing(x, y), 300);
-});
-addEventListener('pointermove', e => {
-  if (holdT && downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) { clearTimeout(holdT); holdT = 0; }
-  if (!ringOpen) return;
-  const dx = e.clientX - ringAt.x, dy = e.clientY - ringAt.y, d = Math.hypot(dx, dy);
-  let a = Math.atan2(dy, dx) + Math.PI / 2; if (a < 0) a += Math.PI * 2;
-  hot = d > 34 ? Math.round(a / (Math.PI * 2) * RING.length) % RING.length : -1;
-  ringEl.querySelectorAll('.it').forEach((el, i) => el.classList.toggle('hot', i === hot));
-});
-addEventListener('pointerup', e => {
-  clearTimeout(holdT); holdT = 0;
-  if (!ringOpen) return;
-  // a tap straight on an item works too
-  const t = e.target.closest && e.target.closest('#radial .it'); if (t) hot = RING.findIndex(r => r.k === t.dataset.k);
-  closeRing(true);
-});
-canvas.addEventListener('contextmenu', e => { if (!document.body.classList.contains('ui-radial')) return; e.preventDefault(); openRing(e.clientX, e.clientY); });
-addEventListener('keydown', e => { if (e.key === 'Escape') closeRing(false); });
 try { const su = localStorage.getItem('etch.ui'); setUI(UIS.includes(su) ? su : 'sleeve'); } catch (e) { setUI('sleeve'); }
 
 // ---------- the film strip ----------
