@@ -4,7 +4,7 @@ Laser light, scanned through smoke and burned onto film by whatever you play. A 
 
 ## Layout
 - `index.html` — page, styles, credit (`window.CREDIT`), fonts (IM Fell DW Pica)
-- `main.js` — renderer, the OG scanner light, audio analysis, film stocks, dials, film strip, interfaces (sleeve, program)
+- `main.js` — renderer, the OG scanner light, audio analysis, film stocks, dials, film strip, the sleeve interface
 - `versions/*.js` — the other lights (waveform, photons, beams, liquid, tunnel); OG is `liquid.js` with `{ og: true }`
 - `audio/` — the two songs; `media/` — README gifs (not deployed)
 

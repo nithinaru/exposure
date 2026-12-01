@@ -54,14 +54,11 @@ The whole piece sways like a body to the song's energy instead of bouncing on ev
   <code>laserium</code> · <code>graduation</code> · <code>808s</code> · <code>yeezus</code> · <code>tlop</code> · <code>ye</code> · <code>ksg</code> · <code>donda</code> · <code>vultures 1</code> · <code>yours</code>
 </p>
 
-### Two ways to use it
+### Use it
 
 <p align="center">
-  <img src="media/sleeve.png" width="49%" alt="sleeve interface">
-  <img src="media/program.png" width="49%" alt="program interface">
+  <img src="media/sleeve.png" width="640" alt="the interface, laid out like a record sleeve">
 </p>
-
-**sleeve** lays it out like a record sleeve. **program** folds everything into a printed 1973 show program.
 
 Play your own song, use the mic, or try the demo. Hit **develop** to save a print.
 

@@ -110,42 +110,12 @@ body.clean .versions{opacity:0;transition:opacity .6s}
 body.clean .versions:hover{opacity:1}
 
 /* ---------- interface switcher ---------- */
-.uiswitch{position:fixed;right:max(30px,env(safe-area-inset-right));bottom:max(9px,env(safe-area-inset-bottom));z-index:6;display:flex;gap:10px;font-size:11px;color:var(--faint)}
-.uiswitch button{color:var(--faint)}
-.uiswitch button:hover,.uiswitch button.on{color:var(--ink)}
-.uiswitch button.on{text-decoration:underline;text-underline-offset:4px}
 .keys{left:max(30px,env(safe-area-inset-left));transform:none}
 
-/* ---------- program: a 1973 laser-show program, one printed card ---------- */
-body.ui-program .chrome{inset:auto;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);
   width:min(820px,calc(100vw - 32px));padding:22px 28px 18px;border-radius:3px;
   --ink:#1f1913;--dim:rgba(31,25,19,.58);--faint:rgba(31,25,19,.26);color:var(--ink);
   background:radial-gradient(120% 80% at 20% 0%,#f6efe0,#e9dfc9 60%,#ddd0b4);box-shadow:0 30px 90px rgba(0,0,0,.7),inset 0 0 0 1px rgba(31,25,19,.12);
   grid-template-columns:1fr auto;grid-template-rows:auto auto;row-gap:14px;transition:transform .5s,opacity .6s}
-body.ui-program .chrome::before{content:"";position:absolute;inset:6px;border:1px solid rgba(31,25,19,.25);pointer-events:none}
-body.ui-program .mark{font-size:40px;cursor:pointer}
-body.ui-program .mark small{color:var(--dim)}
-body.ui-program .side{grid-template-columns:1.1fr .9fr 1fr;gap:16px 30px;align-items:start;border-top:1px solid var(--faint);padding-top:14px}
-body.ui-program .tracks::before,body.ui-program .versions::before,body.ui-program .stock h4{display:block;font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
-body.ui-program .tracks::before{content:"tonight's program"}
-body.ui-program .versions::before{content:"lasers"}
-body.ui-program .versions{position:static;transform:none;flex-direction:column;gap:3px;font-size:14px}
-body.ui-program .versions button{color:var(--dim)}
-body.ui-program .versions button.on,body.ui-program .versions button:hover{color:var(--ink)}
-body.ui-program .stock{align-items:flex-start;text-align:left}
-body.ui-program #stocks{align-items:flex-start}
-body.ui-program #stocks button{flex-direction:row-reverse}
-body.ui-program .dials{flex-wrap:wrap;gap:14px}
-body.ui-program .transport{grid-column:1/-1}
-body.ui-program #credit{position:static;text-align:left;max-width:none;color:var(--dim);grid-column:1/-1;border-top:1px solid var(--faint);padding-top:8px;font-size:11px}
-body.ui-program #credit b{display:inline;font-size:12px;color:var(--ink);margin-right:6px}
-body.ui-program .nav button{color:var(--dim)}
-body.ui-program .nav button.on,body.ui-program .nav button:hover,body.ui-program #develop{color:var(--ink)}
-body.ui-program .keys{display:none}
-/* folded: just the ticket stub */
-body.ui-program.folded .chrome{width:min(520px,calc(100vw - 32px))}
-body.ui-program.folded .side>*:not(.transport),body.ui-program.folded #credit{display:none}
-body.ui-program.folded .side{border-top:0;padding-top:0}
 
 @media (max-width:700px){.versions{left:18px;top:max(92px,calc(env(safe-area-inset-top) + 88px));flex-direction:row;gap:12px;font-size:12px;max-width:calc(100vw - 36px);overflow-x:auto}}
 #fs{color:var(--dim);display:grid;place-items:center;width:18px;height:18px}
@@ -206,17 +176,12 @@ body.ui-program.folded .side{border-top:0;padding-top:0}
   .chrome{padding:max(18px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom)) 18px}
 }
 @media (max-width:700px){
-  body:not(.ui-program) #credit{top:max(62px,calc(env(safe-area-inset-top) + 58px));right:18px;font-size:0;max-width:none}
-  body:not(.ui-program) #credit b{font-size:14px}
+  #credit{top:max(62px,calc(env(safe-area-inset-top) + 58px));right:18px;font-size:0;max-width:none}
+  #credit b{font-size:14px}
   .mark small{display:none}
-  body:not(.ui-program) .versions{top:max(96px,calc(env(safe-area-inset-top) + 92px))}
-  .uiswitch{bottom:auto;right:auto;left:18px;top:max(128px,calc(env(safe-area-inset-top) + 124px))}
+  .versions{top:max(96px,calc(env(safe-area-inset-top) + 92px))}
   .tracks{flex-direction:row;overflow-x:auto;gap:4px 16px;max-width:calc(100vw - 36px);white-space:nowrap;scrollbar-width:none}
   .tracks li button{gap:6px}
-  body.ui-program .chrome{padding:16px 16px 12px;bottom:10px}
-  body.ui-program .side{grid-template-columns:1fr 1fr}
-  body.ui-program .stock{grid-column:1/-1}
-  body.ui-program .nav #fs{display:none}
 }
 </style>
 </head>
@@ -256,7 +221,6 @@ body.ui-program.folded .side{border-top:0;padding-top:0}
     </div>
   </div>
 </div>
-<div class="uiswitch" id="uiswitch"><span>interface</span><button data-ui="sleeve">sleeve</button><button data-ui="program">program</button></div>
 <div class="keys">drag to turn &nbsp;·&nbsp; [ ] switch light &nbsp;·&nbsp; click to change stock &nbsp;·&nbsp; double-click to reset the view &nbsp;·&nbsp; move through the light &nbsp;·&nbsp; space play &nbsp;·&nbsp; h hide</div>
 
 <div id="intro">

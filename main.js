@@ -917,22 +917,7 @@ function printShot(){
 }
 
 
-// ---------- interfaces: sleeve, program ----------
-const UIS = ['sleeve', 'program'];
-const homes = { versions: $('versions').parentNode, credit: $('credit').parentNode };
-function setUI(mode){
-  document.body.classList.remove(...UIS.map(u => 'ui-' + u), 'folded');
-  document.body.classList.add('ui-' + mode);
-  document.querySelectorAll('#uiswitch button').forEach(b => b.classList.toggle('on', b.dataset.ui === mode));
-  const side = document.querySelector('.side'), chrome = document.querySelector('.chrome');
-  if (mode === 'program'){ side.insertBefore($('versions'), side.children[1]); chrome.appendChild($('credit')); }
-  else { homes.versions.insertBefore($('versions'), homes.versions.firstChild); homes.credit.insertBefore($('credit'), homes.credit.firstChild); }
-  try { localStorage.setItem('etch.ui', mode); } catch (e) {}
-}
-document.querySelectorAll('#uiswitch button').forEach(b => b.onclick = () => setUI(b.dataset.ui));
-document.querySelector('.mark').addEventListener('click', () => { if (document.body.classList.contains('ui-program')) document.body.classList.toggle('folded'); });
-
-try { const su = localStorage.getItem('etch.ui'); setUI(UIS.includes(su) ? su : 'sleeve'); } catch (e) { setUI('sleeve'); }
+try { localStorage.removeItem('etch.ui'); } catch (e) {}
 
 // ---------- loop ----------
 let last = performance.now(), lastTouch = -1e9;
@@ -1004,4 +989,4 @@ function start(i = 0){
   playTrack(i);
 }
 $('intro').onclick = () => start(0); // track 0 is the song if it's there, otherwise the demo
-window.__exposure = { setUI, setVersion, versions, hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, composer, renderer, wake };
+window.__exposure = { setVersion, versions, hTex, camera, controls, coverView, U, setMode, bloom, film, F, beams, scene, laser, composer, renderer, wake };
